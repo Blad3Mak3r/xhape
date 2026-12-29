@@ -2,6 +2,7 @@
 
 use super::*;
 use crate::preferences::Page;
+use crate::windowing::digit;
 
 impl VjEditor {
     /// Hooks the window's callbacks to the methods below.
@@ -41,7 +42,11 @@ impl VjEditor {
         w.on_key(move |text, ctrl, alt, shift, meta, repeat| {
             weak.upgrade().is_some_and(|e| {
                 // With Shift the text is the sign over the digit, which every keyboard layout has its own of.
-                let digit = e.digit.get().filter(|_| shift && (ctrl || meta));
+                let digit = e
+                    .place
+                    .get()
+                    .and_then(digit)
+                    .filter(|_| shift && (ctrl || meta));
                 let text = digit.map_or(text, |digit| digit.to_string().into());
                 e.key(&text, [ctrl, alt, shift, meta], repeat)
             })

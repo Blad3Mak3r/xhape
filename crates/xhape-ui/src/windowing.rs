@@ -135,6 +135,14 @@ pub(crate) enum WindowPresentation {
     Maximized,
 }
 
+/// `KeyboardEvent.code` of the place `key` is in, which winit names its keys by.
+pub(crate) fn place_code(key: PhysicalKey) -> Option<String> {
+    match key {
+        PhysicalKey::Code(code) => Some(format!("{code:?}")),
+        PhysicalKey::Unidentified(_) => None,
+    }
+}
+
 /// Places the normal-size window before applying its native window state.
 pub(crate) fn place<W: slint::ComponentHandle + 'static>(
     window: &W,

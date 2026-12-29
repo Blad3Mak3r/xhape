@@ -7,6 +7,7 @@ use std::rc::Rc;
 
 use slint::ComponentHandle;
 use slint::platform::Key;
+use slint::winit_030::winit::keyboard::PhysicalKey;
 use xhape_app::control::LinkState;
 use xhape_app::vj::control::{Change, Controlled};
 use xhape_app::vj_view::map::{self, Escaped, MapMode, Marks, Picked};
@@ -18,6 +19,7 @@ use xhape_project::{Project, ProjectState, VjOp};
 use super::VjEditor;
 use crate::MapState;
 use crate::advanced::Host;
+use crate::windowing::place_code;
 
 /// What map mode keeps: the mode, the marks of the show's mappings (while it is on) and the keys that were sent as
 /// down, with the modifiers they went down with, so that their release says the same.
@@ -35,8 +37,9 @@ impl MapView {
 }
 
 /// `KeyboardEvent.code` of the key Slint reports by its text, which is how the mappings name a key: the place of
-/// the key whatever the layout. Only letters, digits, space and the named keys are known; punctuation is not.
-fn code_of(text: &str) -> Option<String> {
+/// the key whatever the layout. A sign (`ñ`, `<`, the `!` of Shift and 1) tells no place by itself: it is `place`, where
+/// the key that wrote it is.
+fn code_of(text: &str, place: Option<PhysicalKey>) -> Option<String> {
     let mut chars = text.chars();
     let c = chars.next().filter(|_| chars.next().is_none())?;
     if c.is_ascii_alphabetic() {
@@ -86,6 +89,11 @@ fn code_of(text: &str) -> Option<String> {
                 .iter()
                 .position(|key| char::from(*key) == c)
                 .map(|at| format!("F{}", at + 1))
+        })
+        // Slint names the keys that write nothing with control characters and the private use area.
+        .or_else(|| {
+            let sign = !c.is_control() && !('\u{e000}'..='\u{f8ff}').contains(&c);
+            place.filter(|_| sign).and_then(place_code)
         })
 }
 
@@ -229,7 +237,7 @@ impl VjEditor {
         }
     }
 
-    /// Writes the mode, the line of the bar and the marks into the window, and tells the backend what to learn.
+    /// Shows the mode, the line of the bar and the marks, and tells the backend what to learn.
     fn map_sync(&self) {
         let state = self.state.borrow();
         let vj = &state.document.project().vj;
@@ -238,6 +246,7 @@ impl VjEditor {
             view.marks = Marks::of_show(vj, view.mode.linking.as_ref());
         }
         self.map_draw(vj);
+        self.app.vj_learn_set(self.map.borrow().mode.learn.clone());
         // The switch of the Mappings panel shows the mode, and the key of a dashboard knob whether it is linked.
         let (on, linking) = {
             let view = self.map.borrow();
@@ -253,7 +262,6 @@ impl VjEditor {
 
     fn map_draw(&self, vj: &Vj) {
         let view = self.map.borrow();
-        self.app.vj_learn_set(view.mode.learn.clone());
         let say = |key: &str| self.say(key);
         let with = |key: &str, value: &str| self.say1(key, value);
         let status = view.mode.status(vj, &say, &with);
@@ -297,6 +305,13 @@ impl VjEditor {
     pub fn map_refused(&self, source: Source) {
         self.map.borrow_mut().mode.refuse(source);
         self.map_sync();
+    }
+
+    /// What was touched could not be mapped: the control stops waiting and the status bar says why.
+    pub fn map_failed(&self, why: &str) {
+        self.map.borrow_mut().mode.learn = None;
+        self.map_sync();
+        self.data().set_message(self.told(why).into());
     }
 
     /// A controller changed the show: what it did is the project from now on, as one step of undo once it is over.
@@ -352,7 +367,7 @@ impl VjEditor {
         if text == char::from(Key::Escape).to_string() {
             return self.map_escape();
         }
-        let Some(code) = code_of(text) else {
+        let Some(code) = code_of(text, self.place.get()) else {
             return false;
         };
         let (on, learning) = {
@@ -371,7 +386,9 @@ impl VjEditor {
 
     /// A key came up: it is let go with the modifiers it went down with, wherever the focus is by now.
     pub(super) fn key_released(&self, text: &str, _mods: [bool; 4]) {
-        let Some(code) = code_of(text) else { return };
+        let Some(code) = code_of(text, self.place.get()) else {
+            return;
+        };
         let down = self.map.borrow_mut().down.remove(&code);
         if let Some(mods) = down {
             self.send_key(code, mods, false);
@@ -401,23 +418,32 @@ impl VjEditor {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use slint::winit_030::winit::keyboard::KeyCode;
 
     #[test]
     fn a_key_should_be_named_by_its_place() {
-        assert_eq!(code_of("q").as_deref(), Some("KeyQ"));
-        assert_eq!(code_of("Q").as_deref(), Some("KeyQ"));
-        assert_eq!(code_of("7").as_deref(), Some("Digit7"));
-        assert_eq!(code_of(" ").as_deref(), Some("Space"));
+        assert_eq!(code_of("q", None).as_deref(), Some("KeyQ"));
+        assert_eq!(code_of("Q", None).as_deref(), Some("KeyQ"));
+        assert_eq!(code_of("7", None).as_deref(), Some("Digit7"));
+        assert_eq!(code_of(" ", None).as_deref(), Some("Space"));
         assert_eq!(
-            code_of(&char::from(Key::UpArrow).to_string()).as_deref(),
+            code_of(&char::from(Key::UpArrow).to_string(), None).as_deref(),
             Some("ArrowUp")
         );
         assert_eq!(
-            code_of(&char::from(Key::F11).to_string()).as_deref(),
+            code_of(&char::from(Key::F11).to_string(), None).as_deref(),
             Some("F11")
         );
-        assert_eq!(code_of("ñ"), None);
-        assert_eq!(code_of("ab"), None);
-        assert_eq!(code_of(""), None);
+        let at = |place| Some(PhysicalKey::Code(place));
+        assert_eq!(
+            code_of("ñ", at(KeyCode::Semicolon)).as_deref(),
+            Some("Semicolon")
+        );
+        assert_eq!(code_of("!", at(KeyCode::Digit1)).as_deref(), Some("Digit1"));
+        let shift = char::from(Key::Shift).to_string();
+        assert_eq!(code_of(&shift, at(KeyCode::ShiftLeft)), None);
+        assert_eq!(code_of("ñ", None), None);
+        assert_eq!(code_of("ab", None), None);
+        assert_eq!(code_of("", None), None);
     }
 }
