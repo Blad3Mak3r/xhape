@@ -41,11 +41,11 @@ jobs:
       - name: Install cargo-packager
         if: runner.os == 'Linux'
         shell: bash
-        run: cargo install cargo-packager cargo-generate-rpm --locked
+        run: cargo install cargo-packager@0.11.8 cargo-generate-rpm@0.21.1 --locked
       - name: Install cargo-packager
         if: runner.os == 'Windows'
         shell: pwsh
-        run: cargo install cargo-packager --locked
+        run: cargo install cargo-packager@0.11.8 --locked
 
       - name: Check the Windows libraries the installer carries
         if: runner.os == 'Windows'

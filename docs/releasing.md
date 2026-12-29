@@ -38,13 +38,23 @@ The workflow then:
    `package-lock.json`, the Cargo manifests of the crates, `Cargo.lock`,
    the README (the Astro landing imports the root package version at build time), and commits it to `release/vX.Y.Z`. `main` is not touched yet.
 2. **Build** on Windows and Linux, from that commit: cargo-packager makes the NSIS installer, the deb and the AppImage, `cargo-generate-rpm` the rpm, and the two the updater installs (NSIS, AppImage) are signed.
-3. **Release**: uploads the files and `latest.json` to a *draft* Release.
-4. **Publish**: when both builds worked, moves `main` to the version commit, publishes the Release (this creates the tag
+3. **Tests**: at the same time, the whole CI (`ci.yml`) on that commit: format, scripts, security advisories, public site, and Clippy and the tests on
+   Windows and Linux.
+4. **Release**: when the tests passed and both builds worked, uploads the files and `latest.json` to a *draft* Release.
+5. **Publish**: moves `main` to the version commit, publishes the Release (this creates the tag
    `vX.Y.Z`) and deletes `release/vX.Y.Z`.
 
-If a build fails, `main` is as it was. Fix the cause and run the workflow again with the same version: the branch is
+If a test or a build fails, nothing is uploaded and `main` is as it was. When the cause is outside Xhape (a runner or a download that failed), **Re-run failed
+jobs** goes on from there. Otherwise fix the cause and run the workflow again with the same version: the branch is
 replaced and the draft Release is reused. If `main` got new commits while the builds ran, `publish` refuses to move it;
 run the workflow again to build on top of them.
+
+The security advisories are those of [RustSec](https://rustsec.org) for the crates in `Cargo.lock` (`cargo deny check advisories`). A new one can stop a release
+that changed no dependency: update the crate with `cargo update -p <crate>` or, when there is no fixed version yet, name the advisory in
+`ignore` of `deny.toml` with the reason it can wait.
+
+Only the jobs that push or publish can write to the repository. The actions of `release.yml` are pinned to a commit, and
+`cargo-packager` and `cargo-generate-rpm` to a version (the same in `package-native.yml`): try a newer one with **Package native** first.
 
 `node scripts/set-version.mjs --check` prints the current version, or lists the files that disagree.
 

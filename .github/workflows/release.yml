@@ -6,11 +6,12 @@ name: Release
 #            commits it to a temporary branch, release/vX.Y.Z. main is not touched yet.
 #   build    packages the installers with cargo-packager on Windows (NSIS) and Linux (DEB, RPM,
 #            AppImage) and signs the two the updater installs (NSIS, AppImage).
+#   tests    runs the whole CI (ci.yml) on that commit, beside the builds.
 #   release  uploads the installers, their signatures and latest.json to a draft Release.
-#   publish  once every platform built: moves main to the version commit, publishes the Release
+#   publish  once the tests passed and every platform built: moves main to the version commit, publishes the Release
 #            (which creates the tag vX.Y.Z) and deletes the temporary branch.
 #
-# If a build fails, main stays as it was. Run the workflow again with the same version: the branch
+# If a test or a build fails, nothing is uploaded and main stays as it was. Run the workflow again with the same version: the branch
 # is replaced and the draft Release is reused. See docs/releasing.md for the one-time setup.
 
 on:
@@ -26,8 +27,10 @@ on:
         default: false
         type: boolean
 
+# Only the jobs that push or publish may write: the build runs other people's code beside the signing key.
+# For the same reason the actions here are pinned to a commit and the packagers to a version.
 permissions:
-  contents: write
+  contents: read
 
 concurrency:
   group: release
@@ -43,14 +46,16 @@ jobs:
     name: Prepare v${{ inputs.version }}
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     outputs:
       sha: ${{ steps.commit.outputs.sha }}
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
 
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
 
@@ -77,6 +82,13 @@ jobs:
           git push --force origin "$BRANCH"
           echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
 
+  tests:
+    name: Tests
+    needs: prepare
+    uses: ./.github/workflows/ci.yml
+    with:
+      ref: ${{ needs.prepare.outputs.sha }}
+
   build:
     name: Build (${{ matrix.name }})
     needs: prepare
@@ -91,7 +103,7 @@ jobs:
             os: ubuntu-24.04
     runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ needs.prepare.outputs.sha }}
 
@@ -100,9 +112,11 @@ jobs:
           native-only: 'true'
       - uses: ./.github/actions/windows-deps
 
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
+        with:
+          toolchain: stable
 
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           key: release-${{ env.FFMPEG_CACHE_KEY }}
 
@@ -110,11 +124,11 @@ jobs:
       - name: Install the packagers
         if: runner.os == 'Linux'
         shell: bash
-        run: cargo install cargo-packager cargo-generate-rpm --locked
+        run: cargo install cargo-packager@0.11.8 cargo-generate-rpm@0.21.1 --locked
       - name: Install the packagers
         if: runner.os == 'Windows'
         shell: pwsh
-        run: cargo install cargo-packager --locked
+        run: cargo install cargo-packager@0.11.8 --locked
 
       - name: Package (Linux)
         if: runner.os == 'Linux'
@@ -153,7 +167,7 @@ jobs:
           test -s "$out/$sign.sig"
           ls -l "$out"
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: release-${{ matrix.name }}
           path: release-files/*
@@ -161,21 +175,23 @@ jobs:
 
   release:
     name: Draft Release v${{ inputs.version }}
-    needs: [prepare, build]
+    needs: [prepare, tests, build]
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     env:
       GH_TOKEN: ${{ github.token }}
       SHA: ${{ needs.prepare.outputs.sha }}
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ needs.prepare.outputs.sha }}
 
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
 
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           pattern: release-*
           path: release-files
@@ -229,7 +245,7 @@ jobs:
       GH_TOKEN: ${{ github.token }}
       SHA: ${{ needs.prepare.outputs.sha }}
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
 

@@ -171,11 +171,13 @@ A plan describes features by what Xhape does or lacks, never by comparison with 
   then one Native CI job per supported platform (Linux and Windows) running Clippy, Rust/Slint tests and the
   native binary build with the commands above. Native CI disables Rust debug symbols (not assertions or Slint
   testing metadata); pushes to `native-ui` populate the dependency cache used by its PRs. Public site checks run
-  when their inputs change. The legacy
+  when their inputs change. `Security advisories` (`cargo deny check advisories`, `deny.toml`) fails on a known vulnerability in
+  `Cargo.lock`.
   The legacy Tauri/React app lives only on `main` until the switch-over.
   macOS support and CI are deferred. Run the same commands locally first. Tests must not need audio or MIDI
   hardware: a runner has none.
-- **Releases** (`.github/workflows/release.yml`) are run by hand with a version `X.Y.Z`. `scripts/set-version.mjs` writes it into
+- **Releases** (`.github/workflows/release.yml`) are run by hand with a version `X.Y.Z`. They run the whole CI on the version's commit and
+  publish nothing if it fails. `scripts/set-version.mjs` writes it into
   every file that carries it (`package*.json`, the Cargo manifests and `Cargo.lock`, the README), so never
   edit a version by hand: run `node scripts/set-version.mjs --check` to see whether they agree. The app updates itself from the
   `latest.json` the workflow uploads to the GitHub Release (`xhape-ui/src/updater.rs`). See [docs/releasing.md](docs/releasing.md).
