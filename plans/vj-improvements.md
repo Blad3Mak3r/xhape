@@ -90,6 +90,7 @@ not reopen that approach.
 | F30 | Pulse effect on the beat. | A hit of zoom, flash and blur on every beat took three effects, each with an LFO. | Pulse: one Strength for the three, synced to the tempo from the start. It is made of the steps the effects program already had. | done (this PR) |
 | F31 | More transition mixers. | Four built-in mixers, all of which only uncover the arriving picture: nothing happened to the leaving one. | Ink Spread, Burning Paper, Shattered Glass and Digital Glitch (`xhape-project/src/graph/*.wgsl`). The last three draw both pictures with the same Shader code. | done (#527) |
 | F32 | Settings of a transition's mixer. | A transition always ran its graph with the default values, so changing one meant copying the graph. | Each layer keeps its own values (`transitionValues`), set in the Layer inspector, mapped and linked like those of the layer's mixer. No modulation. | done (#527) |
+| F33 | A logo in 3D. | A logo could rain in 3D, but not stand alone as one big piece that follows the music. | An Extrude filter node, which draws its image as one thick piece lit by a coloured lamp on each side, and the 3D Logo graph generator, whose piece and lamps are hit by the bass. The sound is now analysed while a graph that reads it is in the grid. 3D model files are out of scope. | done (this PR) |
 
 ## 3. Performance
 

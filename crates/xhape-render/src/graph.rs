@@ -884,7 +884,7 @@ pub(crate) fn emit<'a>(
                 "return {name}_pixel(uv) * clamp({}, 0.0, 1.0);",
                 scalar("opacity")
             ),
-            Blur | Bloom | Edges | Sharpen | Rain | Feedback | Trails => match filter {
+            Blur | Bloom | Edges | Sharpen | Rain | Extrude | Feedback | Trails => match filter {
                 Some((id, step)) if id == node.id => {
                     crate::graph_passes::filter_body(node.kind, step, &scalar)
                 }
@@ -2386,7 +2386,7 @@ mod tests {
     #[test]
     fn the_shaders_of_graphs_with_filters_validate_and_mixers_refuse_filters() {
         use NodeKind::*;
-        for kind in [Blur, Bloom, Edges, Sharpen, Rain, Feedback, Trails] {
+        for kind in [Blur, Bloom, Edges, Sharpen, Rain, Extrude, Feedback, Trails] {
             validate_graph(&white_bar(Some(kind))).unwrap_or_else(|err| panic!("{kind:?}: {err}"));
             let mut effect = patch(PatchKind::Effect, &[InputA, kind], &[(0, 1, "image")]);
             effect.id = "effect".into();
@@ -2505,6 +2505,74 @@ mod tests {
             assert_eq!(drawn(&[(axis, 0.0), ("phase", 0.0)]), thick, "{axis}");
         }
         assert_eq!(lit(&drawn(&[("density", 0.0)])), 0);
+    }
+
+    #[test]
+    fn gpu_extrude_turns_grows_with_a_hit_and_is_lit_from_its_sides() {
+        let Ok(mut screen) = crate::Screen::offscreen() else {
+            return;
+        };
+        let before = filter_frame(&mut screen, &white_bar(None), &BTreeMap::new(), (2, 0.0));
+        let mut solid = white_bar(Some(NodeKind::Extrude));
+        let mut drawn = |values: &[(&str, f32)]| {
+            for (name, value) in values {
+                solid.nodes[2].values.insert((*name).into(), *value);
+            }
+            validate_graph(&solid).unwrap();
+            filter_frame(&mut screen, &solid, &BTreeMap::new(), (1, 0.0))
+        };
+        let seen = |frame: &[u8]| frame.chunks(4).filter(|p| p[..3] != [0; 3]).count();
+        let flat = drawn(&[
+            ("size", 1.0),
+            ("thickness", 0.0),
+            ("light", 1.0),
+            ("sideLight", 0.0),
+        ]);
+        assert!(
+            before.iter().zip(&flat).all(|(a, b)| a.abs_diff(*b) <= 2),
+            "flat, still and in its own light it is the picture"
+        );
+        // A blow makes it bigger, and only with some punch.
+        assert_eq!(drawn(&[("punch", 0.0), ("hit", 1.0)]), flat);
+        assert!(seen(&drawn(&[("punch", 1.0)])) > seen(&flat));
+        // It meets itself after a whole phase, and shows its rim on the way.
+        let start = drawn(&[
+            ("hit", 0.0),
+            ("thickness", 1.0),
+            ("turnsY", 2.0),
+            ("rockX", 0.5),
+        ]);
+        assert_eq!(drawn(&[("phase", 1.0)]), start);
+        let edge_on = drawn(&[("phase", 0.125), ("rockX", 0.0)]);
+        assert!(seen(&edge_on) > 0, "a thick piece is seen edge-on");
+        assert_eq!(seen(&drawn(&[("thickness", 0.0)])), 0);
+        // Each lamp has its colour, and waits for the blow when told to.
+        let lit = [
+            ("phase", 0.0),
+            ("thickness", 0.4),
+            ("light", 0.0),
+            ("sideLight", 1.0),
+            ("saturation", 1.0),
+            ("leftHue", 0.0),
+            ("rightHue", 240.0),
+        ];
+        let both = drawn(&lit);
+        let sum = |frame: &[u8], x: std::ops::Range<usize>, c: usize| -> u32 {
+            (0..64)
+                .flat_map(|y| x.clone().map(move |x| (x, y)))
+                .map(|(x, y)| u32::from(pixel(frame, x, y)[c]))
+                .sum()
+        };
+        assert!(
+            sum(&both, 0..32, 0) > sum(&both, 0..32, 2),
+            "red on the left"
+        );
+        assert!(
+            sum(&both, 32..64, 2) > sum(&both, 32..64, 0),
+            "blue on the right"
+        );
+        assert_eq!(seen(&drawn(&[("follow", 1.0)])), 0);
+        assert_eq!(drawn(&[("hit", 1.0), ("punch", 0.0)]), both);
     }
 
     #[test]

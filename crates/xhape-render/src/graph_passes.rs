@@ -12,7 +12,7 @@
 //! groups and history of one clip or effect, and [`Program::draw`] records a frame.
 //!
 //! The pictures between passes are premultiplied light in the composition's format and the size
-//! of the output, but for the picture of a media node that rains, which is no larger than the media;
+//! of the output, but for the picture of a media node that rains or is extruded, which is no larger than the media;
 //! only the last pass, the last filter's own when it can be, makes the straight colour the
 //! compositor reads. A blur
 //! reads a texture with mip levels (built by [`Step::Mips`]), so even a wide one is a few
@@ -277,7 +277,7 @@ impl<'a> Builder<'a> {
         } else {
             let texture = self.texture(Shape {
                 // The other filters look at the pixels of the output around each one.
-                media: (node.kind == NodeKind::Rain)
+                media: matches!(node.kind, NodeKind::Rain | NodeKind::Extrude)
                     .then(|| self.media.get(source).copied())
                     .flatten(),
                 ..Shape::default()
@@ -313,7 +313,7 @@ impl<'a> Builder<'a> {
             this.pass(&numbers, Some((node, step, reads)), id, ending, to)
         };
         match node.kind {
-            NodeKind::Blur | NodeKind::Rain => {
+            NodeKind::Blur | NodeKind::Rain | NodeKind::Extrude => {
                 self.mip(image);
                 draw(self, 0, vec![Read::Texture(image)], to, ending)?;
             }
@@ -471,6 +471,25 @@ pub(crate) fn filter_body(
             scalar("light"),
             scalar("columns"),
             scalar("rows"),
+        ),
+        NodeKind::Extrude => format!(
+            "return extrude_image(pass_0, uv, {}, {}, vec3f({}, {}, {}), vec2f({}, {}), {}, {}, {}, {}, {}, {}, vec2f({}, {}), {});",
+            scalar("phase"),
+            scalar("size"),
+            scalar("turnsX"),
+            scalar("turnsY"),
+            scalar("turnsZ"),
+            scalar("rockX"),
+            scalar("rockY"),
+            scalar("thickness"),
+            scalar("hit"),
+            scalar("punch"),
+            scalar("light"),
+            scalar("sideLight"),
+            scalar("follow"),
+            scalar("leftHue"),
+            scalar("rightHue"),
+            scalar("saturation"),
         ),
         NodeKind::Feedback => format!(
             "return feedback_image(pass_0, pass_1, uv, {}, {}, {}, vec2f({}, {}));",

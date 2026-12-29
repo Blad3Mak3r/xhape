@@ -6,7 +6,7 @@ use crate::generator::TextRain;
 use super::{Control, Edge, ExposedInput, Node, NodeKind, Patch, PatchKind};
 
 pub fn generator_presets() -> &'static [Patch] {
-    static PRESETS: LazyLock<[Patch; 16]> = LazyLock::new(|| {
+    static PRESETS: LazyLock<[Patch; 17]> = LazyLock::new(|| {
         [
             line_weave(),
             chromatic_drift(),
@@ -23,6 +23,7 @@ pub fn generator_presets() -> &'static [Patch] {
             glow_rings(),
             feedback_tunnel(),
             logo_rain(),
+            logo_3d(),
             shader_plasma(),
         ]
     });
@@ -793,6 +794,79 @@ fn logo_rain() -> Patch {
         number("rockY", "Rock Y", 0.0, 1.0),
         number("thickness", "Thickness", 0.0, 1.0),
         number("light", "Light", 0.0, 1.0),
+    ];
+    patch
+}
+
+/// One picture as a thick piece that turns, hit and lit from its sides by the bass; each clip picks its own.
+fn logo_3d() -> Patch {
+    use NodeKind::*;
+    let mut patch = cycling(
+        "builtin/logo-3d",
+        "3D Logo",
+        20.0,
+        vec![
+            node("logo", Media, 256.0, 245.0, &[]),
+            node("bass", Bass, 48.0, 440.0, &[]),
+            // Only the blows are left of a bass that never stops.
+            node("kick", Power, 256.0, 440.0, &[("exponent", 2.0)]),
+            node(
+                "output",
+                Extrude,
+                464.0,
+                48.0,
+                &[
+                    ("size", 0.6),
+                    ("turnsX", 0.0),
+                    ("turnsY", 2.0),
+                    ("turnsZ", 0.0),
+                    ("rockX", 0.15),
+                    ("rockY", 0.0),
+                    ("thickness", 0.4),
+                    ("punch", 0.3),
+                    ("light", 0.4),
+                    ("sideLight", 0.9),
+                    ("follow", 0.8),
+                    ("leftHue", 190.0),
+                    ("rightHue", 320.0),
+                    ("saturation", 0.8),
+                ],
+            ),
+        ],
+        vec![
+            edge("cycle", "output", "phase"),
+            edge("logo", "output", "image"),
+            edge("bass", "kick", "base"),
+            edge("kick", "output", "hit"),
+        ],
+    );
+    let number = |input: &str, name: &str, max| ExposedInput {
+        node: "output".into(),
+        input: input.into(),
+        name: name.into(),
+        control: Control::Number { min: 0.0, max },
+    };
+    patch.exposed = vec![
+        ExposedInput {
+            control: Control::Number {
+                min: 0.02,
+                max: 1.5,
+            },
+            ..number("size", "Size", 1.5)
+        },
+        number("turnsX", "Turns X", 20.0),
+        number("turnsY", "Turns Y", 20.0),
+        number("turnsZ", "Turns Z", 20.0),
+        number("rockX", "Rock X", 1.0),
+        number("rockY", "Rock Y", 1.0),
+        number("thickness", "Thickness", 1.0),
+        number("punch", "Punch", 1.0),
+        number("light", "Front light", 1.0),
+        number("sideLight", "Side lights", 1.0),
+        number("follow", "Follow the bass", 1.0),
+        number("leftHue", "Left hue", 360.0),
+        number("rightHue", "Right hue", 360.0),
+        number("saturation", "Saturation", 1.0),
     ];
     patch
 }

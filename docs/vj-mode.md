@@ -556,7 +556,7 @@ launched when. A clip's speed is not modulatable.
 **Analysis source.** An audio modulation, and the [generators that draw the sound](vj-generators.md#the-sound-they-draw), listen to what is chosen in Preferences on the **Audio analysis** page (VJ
 shows only): the show's own sound (the default), one channel of an audio input, or nothing. A small meter of the four
 readings (L, M, H, Lv) in the composition bar shows what it hears; click it to open that page. The analysis only runs while it is needed: while a meter is open (it asks for the
-levels several times a second) or while some parameter of the grid has an audio modulation or a clip draws the sound. A second after the last
+levels several times a second) or while some parameter of the grid has an audio modulation or a clip draws the sound or is a graph that reads it. A second after the last
 ask, with none of them, it stops listening to the source and the readings fall to zero; opening the meter again
 wakes it.
 
