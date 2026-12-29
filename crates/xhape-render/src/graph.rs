@@ -146,9 +146,15 @@ impl PictureProgram {
             fill_controls(&mut settings, source.patch, source.values, 0);
             if !state
                 .as_ref()
-                .is_some_and(|state| state.fits(program, size))
+                .is_some_and(|state| state.fits(program, size, source.media))
             {
-                *state = Some(State::new((device, queue), program, size, clip));
+                *state = Some(State::new(
+                    (device, queue),
+                    program,
+                    size,
+                    source.media,
+                    clip,
+                ));
             }
             return state.as_mut().is_some_and(|state| {
                 state.draw(
@@ -2262,9 +2268,10 @@ mod tests {
                 .filter(|step| matches!(step, Step::Draw { .. }))
                 .count()
         };
-        // The branch before the blur, the blur, and the last pass.
+        // The branch before the blur, and the blur, which makes the picture of the graph.
         let blurred = passes::compile(&white_bar(Some(NodeKind::Blur)), Role::Generator).unwrap();
-        assert_eq!(draws(&blurred), 3);
+        assert_eq!(draws(&blurred), 2);
+        assert_eq!(blurred.textures, [passes::Shape::MIPS]);
         assert_eq!(
             blurred
                 .steps
@@ -2273,18 +2280,18 @@ mod tests {
                 .count(),
             1
         );
-        // A bloom is a bright pass and a final pass; a feedback keeps its picture.
+        // A bloom is a bright pass and a final pass; a feedback keeps its picture, so it needs a last pass.
         for (kind, passes) in [
-            (NodeKind::Bloom, 4),
+            (NodeKind::Bloom, 3),
             (NodeKind::Feedback, 3),
-            (NodeKind::Edges, 3),
+            (NodeKind::Edges, 2),
         ] {
             let plan = passes::compile(&white_bar(Some(kind)), Role::Generator).unwrap();
             assert_eq!(draws(&plan), passes, "{kind:?}");
             assert_eq!(plan.histories, usize::from(kind.keeps_history()));
         }
-        // N filters in a row: the branch once, two passes for a bloom, one for the others, and
-        // the last; a filter reads the one before it, so there is no pass to draw it again.
+        // N filters in a row: the branch once, two passes for a bloom and one for the others; a filter reads the one
+        // before it, so there is no pass to draw it again.
         let mut chain = white_bar(Some(NodeKind::Blur));
         for at in 3..8 {
             chain.nodes.push(Node {
@@ -2304,7 +2311,7 @@ mod tests {
             chain.output = at.to_string();
         }
         let plan = passes::compile(&chain, Role::Generator).unwrap();
-        assert_eq!(draws(&plan), 3 + 5);
+        assert_eq!(draws(&plan), 2 + 5);
         assert!(plan.textures.len() <= 3, "{} textures", plan.textures.len());
     }
 
@@ -2430,6 +2437,66 @@ mod tests {
             assert_eq!(drawn(&[(axis, 0.0), ("phase", 0.0)]), thick, "{axis}");
         }
         assert_eq!(lit(&drawn(&[("density", 0.0)])), 0);
+    }
+
+    #[test]
+    fn a_picture_that_rains_is_kept_no_larger_than_it_is() {
+        use xhape_project::graph::{RAIN_PICTURE, generator_presets};
+        let rain = generator_presets()
+            .iter()
+            .find(|patch| patch.id == "builtin/logo-rain")
+            .unwrap();
+        let plan = passes::compile(rain, Role::Generator).unwrap();
+        let [shape] = plan.textures[..] else {
+            panic!("{:?}", plan.textures);
+        };
+        let size = |width, height| {
+            let picture = crate::GraphMedia {
+                node: RAIN_PICTURE,
+                id: 1,
+                width,
+                height,
+                pixels: Pixels::Rgba(&[]),
+            };
+            shape.size((3840, 2160), &plan.media, &[picture])
+        };
+        assert_eq!(size(1920, 1080), (1920, 1080));
+        assert_eq!(size(800, 200), (800, 450), "in the shape of the output");
+        assert_eq!(size(200, 540), (960, 540));
+        assert_eq!(size(8000, 100), (3840, 2160), "never larger than it");
+        assert_eq!(shape.size((3840, 2160), &plan.media, &[]), (1, 1));
+        let other = passes::Shape::MIPS;
+        assert_eq!(other.size((3840, 2160), &plan.media, &[]), (3840, 2160));
+    }
+
+    #[test]
+    fn gpu_rain_shows_a_picture_that_arrives_late_or_changes_size() {
+        use xhape_project::generator::TextRain;
+        use xhape_project::graph::{RAIN_PICTURE, text_rain};
+        let Ok(mut screen) = crate::Screen::offscreen() else {
+            return;
+        };
+        let patch = text_rain((1, 1), 0.4, TextRain::default());
+        let mut lit = |side: u32| {
+            let pixels = vec![255; (side * side * 4) as usize];
+            let media = [crate::GraphMedia {
+                node: RAIN_PICTURE,
+                id: u64::from(side),
+                width: side,
+                height: side,
+                pixels: Pixels::Rgba(&pixels),
+            }];
+            let media = if side == 0 { &[] } else { &media[..] };
+            let frame = shown_frame(&mut screen, &patch, &BTreeMap::new(), (1, 0.0), media);
+            frame.chunks(4).filter(|pixel| pixel[0] > 60).count()
+        };
+        assert_eq!(lit(0), 0);
+        let whole = lit(64);
+        assert!(whole > 100, "{whole} pixels lit");
+        let small = lit(16);
+        assert!(small.abs_diff(whole) < whole / 10, "{small} of {whole}");
+        assert_eq!(lit(0), 0, "gone");
+        assert_eq!(lit(64), whole);
     }
 
     #[test]
