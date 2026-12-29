@@ -88,6 +88,8 @@ not reopen that approach.
 | F28 | Brush stroke mixer. | The built-in mixers only cut the arriving picture by a wipe, noise or a circle. | A fourth built-in mixer, Brush Strokes: a Shader graph that paints the arriving picture in two coats of strokes with ragged bristle ends, dry streaks and lit ridges (`xhape-project/src/graph/brush_strokes.wgsl`). | done (#523) |
 | F29 | Rain of text. | Only an image could rain; the letters or words of a text could not. | A Rain motion of Animated Text: its different parts, as Animate by cuts them, are drawn once in a sheet and rained by the graph of Logo Rain, whose Rain node now picks one picture of a sheet for each copy. It flows as the clips made of particles do. | done (#524) |
 | F30 | Pulse effect on the beat. | A hit of zoom, flash and blur on every beat took three effects, each with an LFO. | Pulse: one Strength for the three, synced to the tempo from the start. It is made of the steps the effects program already had. | done (this PR) |
+| F31 | More transition mixers. | Four built-in mixers, all of which only uncover the arriving picture: nothing happened to the leaving one. | Ink Spread, Burning Paper, Shattered Glass and Digital Glitch (`xhape-project/src/graph/*.wgsl`). The last three draw both pictures with the same Shader code. | done (#527) |
+| F32 | Settings of a transition's mixer. | A transition always ran its graph with the default values, so changing one meant copying the graph. | Each layer keeps its own values (`transitionValues`), set in the Layer inspector, mapped and linked like those of the layer's mixer. No modulation. | done (#527) |
 
 ## 3. Performance
 

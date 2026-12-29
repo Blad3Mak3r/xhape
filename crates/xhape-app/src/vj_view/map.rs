@@ -24,7 +24,7 @@ fn fields_of(kind: &str) -> Vec<&'static str> {
         "effectBypass" => vec!["effect"],
         "effectParam" => vec!["effect", "param"],
         "generatorNumber" => vec!["clip", "name"],
-        "layerMixer" => vec!["layer", "name"],
+        "layerMixer" | "layerTransitionMixer" => vec!["layer", "name"],
         "groupMixer" => vec!["group", "name"],
         "dashboard" => vec!["knob"],
         "layerDashboard" => vec!["layer", "knob"],

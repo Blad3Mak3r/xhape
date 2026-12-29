@@ -126,6 +126,9 @@ pub fn tidy(vj: &mut Vj) {
     for layer in &mut vj.layers {
         tidy_effects(&graphs, &mut layer.effects);
         tidy_mixer(&graphs, &mut layer.mixer);
+        if let Some(patch) = &layer.transition_mixer {
+            fit(&graphs, patch, &mut layer.transition_values);
+        }
         if let Some(mixer) = &layer.mixer {
             keep_numbers(&graphs, &mixer.patch, &mut layer.modulation, MIXER_FIELD);
         } else {

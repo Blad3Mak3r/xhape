@@ -68,6 +68,13 @@ pub fn target_kinds() -> Vec<TargetKind> {
             None,
         ),
         (
+            Target::LayerTransitionMixer {
+                layer: s(),
+                name: s(),
+            },
+            None,
+        ),
+        (
             Target::GroupMixer {
                 group: s(),
                 name: s(),

@@ -302,6 +302,34 @@ pub(super) fn layer(vj: &Vj, layer: &Layer, state: &State) -> Vec<Row> {
     )
 }
 
+/// The controls of the mixer graph of a layer's transitions; they can be mapped but not modulated.
+pub(super) fn transition(vj: &Vj, layer: &Layer, state: &State) -> Vec<Row> {
+    let Some(patch) = &layer.transition_mixer else {
+        return Vec::new();
+    };
+    let (id, graph) = (layer.id.clone(), patch.clone());
+    rows(
+        &Owner {
+            id: format!("{id}/transitionMixer"),
+            patch: vj.graphs.mixer(patch),
+            values: &layer.transition_values,
+            set: Rc::new(move |values| VjOp::LayerTransitionMixer {
+                layer: id.clone(),
+                mixer: Some(LayerMixer {
+                    patch: graph.clone(),
+                    values,
+                }),
+            }),
+            map: &|name| Target::LayerTransitionMixer {
+                layer: layer.id.clone(),
+                name,
+            },
+            modulation: &|_| None,
+        },
+        state,
+    )
+}
+
 /// The controls of the mixer graph a group is mixed with; they can be mapped but not modulated.
 pub(super) fn group(vj: &Vj, group: &Group, state: &State) -> Vec<Row> {
     let Some(LayerMixer { patch, values }) = &group.mixer else {

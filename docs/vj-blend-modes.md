@@ -223,8 +223,9 @@ result is mixed in by `cover`.
 A layer or a group can be mixed with a [mixer graph](vj-graph-editor.md#mix-a-layer-a-group-or-a-transition) instead of a
 blend mode: pick it under **Graph mixers** at the end of the blend menu. The graph then decides how the picture meets what
 is below (its Input A is the light below, its Input B the picture at its opacity), and the layer's blend is kept only for
-when the graph is cleared or gone. The four built-in graphs, `builtin/wipe`, `builtin/noise-dissolve`,
-`builtin/circle-reveal` and `builtin/brush-strokes`, are made for transitions; as a layer's mixer they show the layer whole.
+when the graph is cleared or gone. The eight built-in graphs, `builtin/wipe`, `builtin/noise-dissolve`,
+`builtin/circle-reveal`, `builtin/brush-strokes`, `builtin/ink-spread`, `builtin/burning-paper`,
+`builtin/shattered-glass` and `builtin/digital-glitch`, are made for transitions; as a layer's mixer they show the layer whole.
 
 ## Transitions with a blend mode
 
@@ -242,7 +243,8 @@ jump. In between, **Add** adds the two lights, **Multiply** darkens where both a
 they differ, and so on for every mode. Resolume also has transition effects that are not blend modes (wipes and slides
 in its transition menu); in Xhape those are [mixer graphs](vj-graph-editor.md#built-in-mixers): pick one under **Graph mixers**
 in the transition menu and the graph runs for the whole transition, with the clip leaving as Input A, the clip arriving as
-Input B and its Transition node going from 0 to 1. There is also the **Random** choice, below.
+Input B and its Transition node going from 0 to 1. The layer keeps its own values of the graph's controls, in the Layer
+inspector. There is also the **Random** choice, below.
 
 A layer that is in a [group](vj-mode.md#groups) cannot nest a second mix, so there the new clip is blended over the old
 one flat, with the transition's blend, and the group mixes the result.

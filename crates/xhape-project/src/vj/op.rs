@@ -142,11 +142,11 @@ pub enum VjOp {
         #[serde(default)]
         random: bool,
     },
-    /// Mixes the clips of a transition with a mixer graph (by id) in place of the transition's
-    /// blend; `None` goes back to the blend.
+    /// Mixes the clips of a transition with a mixer graph in place of the transition's blend, with
+    /// the graph's own values; `None` goes back to the blend.
     LayerTransitionMixer {
         layer: String,
-        mixer: Option<String>,
+        mixer: Option<LayerMixer>,
     },
     LayerCrossfade {
         layer: String,
@@ -663,6 +663,7 @@ impl VjOp {
                 | Self::LayerVolume { .. }
                 | Self::LayerTransition { .. }
                 | Self::LayerMixer { .. }
+                | Self::LayerTransitionMixer { .. }
                 | Self::GroupMixer { .. }
                 | Self::ClipScale { .. }
                 | Self::ClipPosition { .. }
@@ -712,7 +713,6 @@ impl VjOp {
                     | Self::LayerCrossfade { .. }
                     | Self::LayerAutopilot { .. }
                     | Self::LayerTransitionEffect { .. }
-                    | Self::LayerTransitionMixer { .. }
                     | Self::LayerCollapse { .. }
                     | Self::GroupCollapse { .. }
                     | Self::CompositionBypass { .. }
@@ -742,6 +742,7 @@ impl VjOp {
             Self::LayerOpacity { .. }
                 | Self::GroupOpacity { .. }
                 | Self::LayerMixer { .. }
+                | Self::LayerTransitionMixer { .. }
                 | Self::GroupMixer { .. }
                 | Self::ClipScale { .. }
                 | Self::ClipPosition { .. }
@@ -776,6 +777,8 @@ impl VjOp {
                 | Self::PasteClips { .. }
                 | Self::ClipGenerator { .. }
                 | Self::LayerMixer { .. }
+                | Self::LayerTransitionEffect { .. }
+                | Self::LayerTransitionMixer { .. }
                 | Self::GroupMixer { .. }
                 | Self::LayerBlend { .. }
                 | Self::GroupBlend { .. }

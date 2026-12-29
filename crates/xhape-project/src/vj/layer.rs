@@ -51,6 +51,10 @@ pub struct Layer {
     /// in place of [`Self::transition_effect`]; absent is that blend.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub transition_mixer: Option<String>,
+    /// The layer's own value of each control [`Self::transition_mixer`] exposes, by key; absent is
+    /// the graph's defaults.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub transition_values: BTreeMap<String, f32>,
     /// Whether each transition on the layer picks a blend at random, from all of them, instead of
     /// using [`Self::transition_effect`] (Resolume's Random transition); absent is off.
     #[serde(default, skip_serializing_if = "is_false")]
@@ -121,6 +125,14 @@ impl MaskBy {
 }
 
 impl Layer {
+    /// The mixer graph of the layer's transitions and the layer's values of its controls.
+    pub fn transition_graph(&self) -> Option<LayerMixer> {
+        Some(LayerMixer {
+            patch: self.transition_mixer.clone()?,
+            values: self.transition_values.clone(),
+        })
+    }
+
     pub(crate) fn new(id: String, global: bool) -> Self {
         Self {
             id,
@@ -138,6 +150,7 @@ impl Layer {
             transition: 0.0,
             transition_effect: Blend::Alpha,
             transition_mixer: None,
+            transition_values: BTreeMap::new(),
             transition_random: false,
             fit: VideoFit::Fit,
             autopilot: Autopilot::Off,

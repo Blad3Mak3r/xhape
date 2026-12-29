@@ -9343,6 +9343,22 @@ msgctxt "vj.mixer.brushStrokes"
 msgid "Brush Strokes"
 msgstr "Brochazos"
 
+msgctxt "vj.mixer.inkSpread"
+msgid "Ink Spread"
+msgstr "Tinta"
+
+msgctxt "vj.mixer.burningPaper"
+msgid "Burning Paper"
+msgstr "Papel quemado"
+
+msgctxt "vj.mixer.shatteredGlass"
+msgid "Shattered Glass"
+msgstr "Cristal roto"
+
+msgctxt "vj.mixer.digitalGlitch"
+msgid "Digital Glitch"
+msgstr "Glitch digital"
+
 msgctxt "vj.graphEffect.softGlow"
 msgid "Soft Glow"
 msgstr "Brillo suave"
@@ -12034,6 +12050,10 @@ msgstr "Número del generador"
 msgctxt "vj.map.target.layerMixer"
 msgid "Layer mixer control"
 msgstr "Control del mezclador de capa"
+
+msgctxt "vj.map.target.layerTransitionMixer"
+msgid "Transition mixer control"
+msgstr "Control del mezclador de transición"
 
 msgctxt "vj.map.target.groupMixer"
 msgid "Group mixer control"
