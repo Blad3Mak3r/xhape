@@ -3,7 +3,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{self, Receiver, Sender, TryRecvError};
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use std::thread::{self, JoinHandle};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use crate::decode::{Decoding, Frame, VideoError, VideoFile, VideoInfo};
 use crate::reverse::Reverse;
@@ -134,6 +134,10 @@ compile_error!("a decoder that panics must not close the app: build with panic =
 
 /// How many times a file is opened again after decoding it panicked.
 const REOPENS: usize = 3;
+
+/// How long a player that is dropped waits for the frame its thread is on: a file on a drive that does not answer never
+/// gives it, and the thread then ends by itself.
+const LAST_FRAME: Duration = Duration::from_millis(200);
 
 /// Runs `work`; `false` when it panicked, which counts as a decoding error.
 fn survive(stats: &PlayerStats, work: impl FnOnce()) -> bool {
@@ -306,7 +310,7 @@ impl Drop for VideoPlayer {
         // Closing the channel ends the thread's loop.
         self.requests = None;
         if let Some(thread) = self.thread.take() {
-            let _ = thread.join();
+            xhape_core::patience::join_within(thread, LAST_FRAME);
         }
     }
 }

@@ -2,9 +2,11 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 use std::sync::Arc;
+use std::time::Duration;
 
 use slint::wgpu_30::WGPUConfiguration;
 use xhape_app::{App, Paths};
+use xhape_core::patience;
 use xhape_render::SharedGpu;
 use xhape_ui::shell::Shell;
 use xhape_ui::{
@@ -12,6 +14,9 @@ use xhape_ui::{
     updater::PackagerUpdater,
     windowing::{OutputEvents, SlintWindowing},
 };
+
+/// How long the graphics driver is waited for before the first window.
+const GPU_PATIENCE: Duration = Duration::from_secs(20);
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     xhape_app::memory::limit_heaps();
@@ -91,11 +96,13 @@ fn select_backend(events: OutputEvents) -> Result<(), Box<dyn std::error::Error>
         });
         selector.select()
     };
-    match SharedGpu::request() {
-        Ok(gpu) if !gpu.draws_windows() => {
+    // Before any window: a driver that does not answer must not keep Xhape from opening.
+    match patience::ask("the graphics driver", GPU_PATIENCE, SharedGpu::request) {
+        None => log::warn!("no GPU device to share with the UI: the driver does not answer"),
+        Some(Ok(gpu)) if !gpu.draws_windows() => {
             log::info!("the UI draws through OpenGL: there is no other API for this GPU");
         }
-        Ok(gpu) => {
+        Some(Ok(gpu)) => {
             let config = WGPUConfiguration::Manual {
                 instance: gpu.instance.clone(),
                 adapter: gpu.adapter.clone(),
@@ -110,7 +117,7 @@ fn select_backend(events: OutputEvents) -> Result<(), Box<dyn std::error::Error>
                 Err(error) => log::warn!("the UI did not take the shared GPU device: {error}"),
             }
         }
-        Err(error) => log::warn!("no GPU device to share with the UI: {error}"),
+        Some(Err(error)) => log::warn!("no GPU device to share with the UI: {error}"),
     }
     #[cfg(target_os = "linux")]
     return Ok(selector().renderer_name("femtovg".into()).select()?);
