@@ -311,6 +311,10 @@ pub fn restore(app: &Weak<App>) {
             return;
         };
         for path in outputs.take_failures() {
+            // One that is not there is offline, which the media pages show.
+            if !xhape_project::media::is_file(&path) {
+                continue;
+            }
             log::warn!("video: {} could not be opened or decoded", path.display());
             let name = path.file_name().unwrap_or(path.as_os_str());
             app.events()

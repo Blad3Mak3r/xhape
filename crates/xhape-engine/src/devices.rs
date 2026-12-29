@@ -13,6 +13,7 @@ use serde::{Serialize, Serializer};
 use thiserror::Error;
 
 use crate::virtual_port;
+use xhape_core::patience::{PATIENCE, ask};
 use xhape_project::vj_mapping::port_key;
 
 /// Rates worth offering in a picker; a device usually reports a continuous range instead.
@@ -82,8 +83,15 @@ pub(crate) fn join_mta() {
     }
 }
 
-/// The audio APIs available here, the default one first.
+/// What is said of a MIDI service that takes longer than [`PATIENCE`].
+pub(crate) const MIDI_SILENT: &str = "the MIDI service does not answer";
+
+/// The audio APIs available here, the default one first; none when the system does not answer.
 pub fn list_hosts() -> Vec<AudioHost> {
+    ask("the audio drivers", PATIENCE, read_hosts).unwrap_or_default()
+}
+
+fn read_hosts() -> Vec<AudioHost> {
     let default = cpal::default_host().id();
     let mut hosts: Vec<AudioHost> = cpal::available_hosts()
         .into_iter()
@@ -118,6 +126,16 @@ pub fn open_audio(hint: &str, driver: Option<&str>) -> Option<cpal::Device> {
     }
     let devices = output_devices(&host);
     find_by_name(hint, &devices, 0, |(name, _)| name).map(|(_, device)| device.clone())
+}
+
+/// The name of the output `hint` refers to, as [`open_audio`] finds it. A driver that does not answer has none.
+pub fn output_name(hint: &str, driver: Option<&str>) -> Option<String> {
+    let (hint, driver) = (hint.to_owned(), driver.map(str::to_owned));
+    ask(&format!("audio lookup {driver:?}"), PATIENCE, move || {
+        join_mta();
+        open_audio(&hint, driver.as_deref()).and_then(|device| device_name(&device))
+    })
+    .flatten()
 }
 
 /// What to try, in order, when the system default of ALSA is listed but cannot be opened: the sound
@@ -164,7 +182,18 @@ pub fn audio_service_available(driver: Option<&str>) -> bool {
 }
 
 /// The output devices of the host `driver` names worth offering, one per physical output.
+///
+/// None when the driver does not answer.
 pub fn list_audio(driver: Option<&str>) -> Vec<AudioDevice> {
+    let driver = driver.map(str::to_owned);
+    ask(&format!("audio outputs {driver:?}"), PATIENCE, move || {
+        join_mta();
+        read_audio(driver.as_deref())
+    })
+    .unwrap_or_default()
+}
+
+fn read_audio(driver: Option<&str>) -> Vec<AudioDevice> {
     let host = host_for(driver);
     let default_name = host
         .default_output_device()
@@ -226,6 +255,11 @@ pub(crate) fn with_virtual(names: impl Iterator<Item = String>) -> Vec<MidiPort>
 
 /// The MIDI ports Xhape can send to, its own virtual one among them.
 pub fn list_midi() -> Result<Vec<MidiPort>, DeviceError> {
+    ask("the MIDI outputs", PATIENCE, read_midi)
+        .unwrap_or_else(|| Err(DeviceError::Midi(MIDI_SILENT.into())))
+}
+
+fn read_midi() -> Result<Vec<MidiPort>, DeviceError> {
     let output = midir::MidiOutput::new(MIDI_CLIENT_NAME)
         .map_err(|err| DeviceError::Midi(err.to_string()))?;
     let ports = output.ports();
@@ -236,6 +270,11 @@ pub fn list_midi() -> Result<Vec<MidiPort>, DeviceError> {
 
 /// The MIDI ports that send to Xhape (controllers, pads), as [`list_midi`] lists those it sends to.
 pub fn list_midi_inputs() -> Result<Vec<MidiPort>, DeviceError> {
+    ask("the MIDI inputs", PATIENCE, read_midi_inputs)
+        .unwrap_or_else(|| Err(DeviceError::Midi(MIDI_SILENT.into())))
+}
+
+fn read_midi_inputs() -> Result<Vec<MidiPort>, DeviceError> {
     let input = midir::MidiInput::new(MIDI_INPUT_CLIENT_NAME)
         .map_err(|err| DeviceError::Midi(err.to_string()))?;
     let ports = input.ports();

@@ -9,7 +9,7 @@
 
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::mpsc::{self, Receiver, Sender};
+use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::sync::{Arc, Mutex, OnceLock, PoisonError, RwLock};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
@@ -19,7 +19,7 @@ use cpal::{FromSample, Sample, SampleFormat, SizedSample};
 use serde::{Serialize, Serializer};
 use thiserror::Error;
 
-use super::cue_routes::{CueInfo, CueRoutes};
+use super::cue_routes::{CueInfo, CuePorts, CueRoutes};
 use super::ltc::{LtcConfig, LtcStream};
 use super::metronome::{ClickOut, SharedMetronome};
 use super::mixer::{ClipSet, MIX_CHUNK, Programme, SharedLevels};
@@ -28,9 +28,10 @@ use super::transport::{Command, Transport, TransportState};
 use crate::devices;
 use xhape_audio::ENGINE_RATE;
 use xhape_core::Clock;
+use xhape_core::patience::{CLOSING, PATIENCE, ask, join_within};
 use xhape_project::{
-    DEFAULT_LTC_LEVEL, FrameRate, LtcOutput, MidiClockOutput, MtcOutput, OscDestination,
-    OutputConfig, ProjectError, Tempo, TempoChange, TempoMap, Timeline,
+    DEFAULT_LTC_LEVEL, FrameRate, LtcOutput, MidiClockOutput, MidiPortRef, MtcOutput,
+    OscDestination, OutputConfig, ProjectError, Tempo, TempoChange, TempoMap, Timeline,
 };
 
 mod branches;
@@ -96,6 +97,8 @@ pub enum OutputError {
     Recording,
     #[error("the system audio service is not running")]
     AudioService,
+    #[error("the audio device does not answer: {0}")]
+    DeviceSilent(String),
     #[error("the output is not running")]
     NotRunning,
     #[error(transparent)]

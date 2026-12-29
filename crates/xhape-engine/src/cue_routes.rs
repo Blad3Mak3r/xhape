@@ -17,7 +17,7 @@ use super::fire::{Schedule, SharedSchedule, Sink, run_fire};
 use super::midi_cue::{self, MidiSink};
 use super::midi_panic::Served;
 use super::osc::{self, OscSink};
-use super::output::{SharedClock, connect_midi};
+use super::output::{MidiOut, SharedClock, connect_midi};
 
 type Payload = Vec<u8>;
 
@@ -41,6 +41,33 @@ pub struct CueInfo {
 }
 
 const MIDI_CLIENT_NAME: &str = "Xhape cues";
+
+/// The MIDI ports of cue tracks, opened before what sends to them: opening one can take seconds, which must not pass with
+/// the output locked.
+#[derive(Default)]
+pub struct CuePorts(Vec<(MidiPortRef, Result<MidiOut, String>)>);
+
+impl CuePorts {
+    pub fn open(ports: Vec<MidiPortRef>) -> Self {
+        let open = |port| {
+            let opened = open(&port);
+            (port, opened)
+        };
+        Self(ports.into_iter().map(open).collect())
+    }
+
+    fn take(&mut self, port: &MidiPortRef) -> Result<MidiOut, String> {
+        match self.0.iter().position(|(known, _)| known == port) {
+            Some(at) => self.0.swap_remove(at).1,
+            None => open(port),
+        }
+    }
+}
+
+fn open(port: &MidiPortRef) -> Result<MidiOut, String> {
+    connect_midi(&port.port_name, port.port_index, MIDI_CLIENT_NAME)
+        .map(|(_, _, connection)| connection)
+}
 
 /// The firing threads of an output and what they are sent.
 pub(crate) struct CueRoutes {
@@ -66,14 +93,24 @@ impl CueRoutes {
         }
     }
 
+    /// The ports `timeline` sends to that are not open yet.
+    pub(crate) fn missing_ports(&self, timeline: &Timeline) -> Vec<MidiPortRef> {
+        midi_cue::plan(timeline, &self.clock)
+            .into_iter()
+            .map(|plan| plan.port)
+            .filter(|port| !self.midi.iter().any(|(open, _)| open == port))
+            .collect()
+    }
+
     /// Points every route at the schedule `timeline` makes of it now, opening what is new. A route
     /// the timeline no longer sends to goes quiet. Returns how each destination of the timeline
-    /// ended up, and pushes the reasons of those that did not onto `warnings`.
+    /// ended up, and pushes the reasons of those that did not onto `warnings`. `ports` are those already opened for it.
     pub(crate) fn apply(
         &mut self,
         timeline: &Timeline,
         osc_destinations: &[OscDestination],
         dmx_destinations: &[DmxDestination],
+        mut ports: CuePorts,
         warnings: &mut Vec<String>,
     ) -> Vec<CueInfo> {
         let mut info = Vec::new();
@@ -91,8 +128,8 @@ impl CueRoutes {
                 schedule.replace(plan.schedule);
                 true
             } else {
-                match connect_midi(&plan.port.port_name, plan.port.port_index, MIDI_CLIENT_NAME) {
-                    Ok((_, _, connection)) => {
+                match ports.take(&plan.port) {
+                    Ok(connection) => {
                         let schedule = Arc::new(SharedSchedule::new(plan.schedule));
                         let served = Served::new(plan.port.clone());
                         self.spawn("xhape-midi", &schedule, MidiSink::new(connection), served)

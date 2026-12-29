@@ -5,7 +5,43 @@ use super::*;
 impl CueEditor {
     /// The SELECTION panel: the rows of the item or track selected, or else the summary of what has none.
     pub(super) fn sync_panel(&self) {
+        use xhape_app::timeline_view::lanes::Kind;
         self.show_panel(false);
+        let kind = self.timeline.borrow().selected_kind();
+        if matches!(kind, Some(Kind::Midi | Kind::Audio | Kind::Video)) {
+            self.look_around();
+        }
+    }
+
+    /// Asks for the MIDI ports and the offline media the panel shows, off the UI thread: neither a MIDI service nor a
+    /// drive has to answer. The panel is drawn again when they changed.
+    pub(super) fn look_around(&self) {
+        let ticket = self.around_ticket.get().wrapping_add(1);
+        self.around_ticket.set(ticket);
+        if self.looking_around.replace(true) {
+            return;
+        }
+        let project = self.state.borrow().document.project().clone();
+        self.background(
+            move |app| Around {
+                ports: app
+                    .devices_list_midi()
+                    .map(|ports| ports.into_iter().map(|port| port.name).collect())
+                    .unwrap_or_default(),
+                offline: xhape_project::media::offline_ids(&project)
+                    .into_iter()
+                    .collect(),
+            },
+            move |editor, around| {
+                editor.looking_around.set(false);
+                if editor.around.replace(around.clone()) != around {
+                    editor.show_panel(false);
+                }
+                if editor.around_ticket.get() != ticket {
+                    editor.look_around();
+                }
+            },
+        );
     }
 
     fn show_panel(&self, kept: bool) {
@@ -78,14 +114,11 @@ impl CueEditor {
                 live.views = self.app.operator_views(project.clone()).unwrap_or_default();
             }
             Some(Kind::Midi) => {
-                live.ports = self
-                    .app
-                    .devices_list_midi()
-                    .map(|ports| ports.into_iter().map(|port| port.name).collect())
-                    .unwrap_or_default();
+                live.ports.clone_from(&self.around.borrow().ports);
             }
             Some(Kind::Audio | Kind::Video) => {
-                live.media = self.app.media_list(project).items;
+                live.media =
+                    xhape_project::media::list_known(project, &self.around.borrow().offline).items;
                 if kind == Some(Kind::Video) {
                     live.codecs = self.timeline.borrow().codecs();
                     live.hap = *jobs
@@ -115,7 +148,7 @@ impl CueEditor {
                     },
                 );
             }
-            Job::StopListening => self.app.voice_preview_stop(),
+            Job::StopListening => self.background(App::voice_preview_stop, |_, ()| {}),
             Job::Convert(asset) => self.convert(&asset),
             Job::CancelConvert => {
                 if let Some(run) = self.jobs.borrow_mut().converting.as_mut() {
@@ -379,6 +412,9 @@ impl CueEditor {
         let Outcome::Edit(request) = outcome else {
             return;
         };
+        if request.reads_media() {
+            return;
+        }
         let project = self.state.borrow().document.project().clone();
         match self.app.timeline_edit(project, request) {
             Ok(state) => {
@@ -427,18 +463,7 @@ impl CueEditor {
             _ if request.only_looks() => false,
             _ => self.state.borrow().info.is_some(),
         };
-        let slow = matches!(
-            request,
-            Request::Trim { .. }
-                | Request::PasteCurves { .. }
-                | Request::Normalise { .. }
-                | Request::Split { .. }
-                | Request::Remove {
-                    ripple: xhape_project::Ripple::Track | xhape_project::Ripple::All,
-                    ..
-                }
-        );
-        if !slow {
+        if !request.reads_media() {
             let copies = request
                 .selects_new()
                 .then(|| self.timeline.borrow().all_ids());

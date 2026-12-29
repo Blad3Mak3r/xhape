@@ -62,7 +62,7 @@ lane write it. See [docs/diagnostics.md](docs/diagnostics.md).
 
 | Crate | Holds |
 | --- | --- |
-| `xhape-core` | `FrameRate`, `Timecode`, the sample `Clock`, `ENGINE_RATE`. |
+| `xhape-core` | `FrameRate`, `Timecode`, the sample `Clock`, `ENGINE_RATE`, and `patience`: asking a drive, a driver or a service that may never answer, and joining a thread stuck in one. Never wait for one on the UI thread or under a lock it takes. |
 | `xhape-project` | The `.xhape` model, archive, migrations, the editing `Session` and its operations. |
 | `xhape-audio` | Decoding, waveform peaks, tempo detection. |
 | `xhape-engine` | Transport, LTC/MTC, mixer, cues, outputs, device lookup, cue firing (MIDI/OSC). |

@@ -156,9 +156,14 @@ impl CueEditor {
 
     /// Does what the operator asked of the prepared show: the backend sends it to the output.
     pub(super) fn show_action(self: &Rc<Self>, action: ShowAction) {
-        if let Err(err) = self.app.show_action(action) {
-            self.tell_error(&err.to_string());
-        }
+        self.background(
+            move |app| app.show_action(action),
+            |editor, done| {
+                if let Err(err) = done {
+                    editor.tell_error(&err.to_string());
+                }
+            },
+        );
     }
 
     /// Says an error on the status line.

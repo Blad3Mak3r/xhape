@@ -5,6 +5,7 @@ mod bc1;
 mod bc3;
 mod bc7;
 mod clock;
+pub mod patience;
 mod shared;
 mod timecode;
 mod ycocg;

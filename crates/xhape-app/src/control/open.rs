@@ -47,10 +47,11 @@ impl Control {
             log::warn!("the remote control preferences were not saved: {err}");
         }
         self.learning.store(false, Ordering::Relaxed);
-        let mut engine = self.lock();
-        engine.running = Running::default();
+        let _applying = self.applying.lock().unwrap_or_else(PoisonError::into_inner);
+        let previous = std::mem::take(&mut self.lock().running);
+        drop(previous);
         let (running, midi, osc, artnet) = open(app, &prefs, &self.learning, &self.vj_learn);
-        *engine = Engine {
+        *self.lock() = Engine {
             prefs,
             running,
             midi,

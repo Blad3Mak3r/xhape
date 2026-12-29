@@ -1,13 +1,18 @@
 //! Listing a project's media and finding what is offline.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::{Component, Path};
 
 use super::*;
 use crate::model::{Project, TrackKind};
 
-/// Every media file of the project, the offline ones first and then by name.
+/// Every media file of the project, the offline ones first and then by name. It looks at the files: see [`is_file`].
 pub fn list(project: &Project) -> MediaList {
+    list_known(project, &offline_ids(project).into_iter().collect())
+}
+
+/// [`list`] with the ids of what was offline when it was looked at last, for a thread that may not wait for a drive.
+pub fn list_known(project: &Project, offline: &HashSet<String>) -> MediaList {
     let mut counts: HashMap<&str, u32> = HashMap::new();
     for track in project.timelines.iter().flat_map(|t| &t.tracks) {
         match &track.kind {
@@ -42,7 +47,7 @@ pub fn list(project: &Project) -> MediaList {
             vector: e.vector(),
             state: match e.link {
                 None => MediaState::Embedded,
-                Some(_) if e.offline() => MediaState::Offline,
+                Some(_) if offline.contains(e.id) => MediaState::Offline,
                 Some(_) => MediaState::Online,
             },
             path: e.link.map(|link| link.path.clone()),
@@ -63,7 +68,7 @@ pub fn list(project: &Project) -> MediaList {
     MediaList { items, missing }
 }
 
-/// Ids of the offline media, for the code that draws or plays them.
+/// Ids of the offline media, for the code that draws or plays them. It looks at the files: see [`is_file`].
 pub fn offline_ids(project: &Project) -> Vec<String> {
     entries(project)
         .into_iter()
@@ -85,9 +90,7 @@ pub fn resolve(project: &mut Project, xhape_file: &Path) -> bool {
         .filter_map(|e| {
             let relative = e.link?.relative.as_deref()?;
             let found = base.join(relative);
-            found
-                .is_file()
-                .then(|| (e.id.to_owned(), found.to_string_lossy().into_owned()))
+            is_file(&found).then(|| (e.id.to_owned(), found.to_string_lossy().into_owned()))
         })
         .collect();
     for (id, path) in moved {
@@ -221,9 +224,13 @@ mod tests {
         assert!(
             session
                 .video_path(&project.videos[0], &dir.path().join("cache"))
-                .is_err()
+                .is_ok(),
+            "the session does not look at the drive"
         );
-        assert_eq!(session.preview(&project.assets[0]).unwrap(), None);
+        assert_eq!(
+            session.audio_reader(&project.assets[0]).preview().unwrap(),
+            None
+        );
         assert!(session.save(&project, &xhape_file).is_ok());
     }
 
@@ -285,7 +292,7 @@ mod tests {
         let dir = TempDir::new().unwrap();
         let (mut session, project, xhape_file) = linked_show(&dir);
         let asset = project.assets[0].clone();
-        let stamp = session.stamp_of(&asset, None).unwrap();
+        let stamp = session.audio_reader(&asset).stamp(None).unwrap();
         let preview = crate::Preview {
             duration_seconds: 1.5,
             source_rate: 48_000,
@@ -298,6 +305,9 @@ mod tests {
             .save(&project, &dir.path().join("show").join("copy.xhape"))
             .unwrap();
 
-        assert_eq!(session.preview(&asset).unwrap(), Some(preview));
+        assert_eq!(
+            session.audio_reader(&asset).preview().unwrap(),
+            Some(preview)
+        );
     }
 }

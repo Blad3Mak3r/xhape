@@ -44,7 +44,7 @@ impl Drop for Lights {
     fn drop(&mut self) {
         self.stop.store(true, Ordering::Relaxed);
         if let Some(thread) = self.thread.take() {
-            let _ = thread.join();
+            patience::join_within(thread, patience::CLOSING);
         }
     }
 }

@@ -5,6 +5,7 @@ use crate::{
 };
 use slint::winit_030::WinitWindowAccessor;
 use slint::{ComponentHandle, Model, ModelRc, SharedString};
+use std::sync::atomic::{AtomicI32, Ordering};
 use std::sync::{Arc, Mutex};
 use xhape_app::control::bindings;
 use xhape_app::{
@@ -1171,14 +1172,24 @@ impl Data {
             .recordings_folder(app.paths())
             .display()
             .to_string();
-        self.drivers = app
-            .devices_list_hosts()
-            .into_iter()
-            .map(|d| d.name)
-            .collect();
         let driver = self.prefs.driver.clone();
         self.read_project(app)?;
-        let audio = app.devices_list_audio(driver.as_deref());
+        // At once: a driver or a service that does not answer is waited for, and the others must not add to it.
+        let (hosts, audio, midi, control, inputs) = std::thread::scope(|scope| {
+            let hosts = scope.spawn(|| app.devices_list_hosts());
+            let audio = scope.spawn(|| app.devices_list_audio(driver.as_deref()));
+            let midi = scope.spawn(|| app.devices_list_midi().unwrap_or_default());
+            let inputs = scope.spawn(|| app.voice_inputs(driver.clone()).unwrap_or_default());
+            let control = app.control_view();
+            (
+                hosts.join().unwrap_or_default(),
+                audio.join().unwrap_or_default(),
+                midi.join().unwrap_or_default(),
+                control,
+                inputs.join().unwrap_or_default(),
+            )
+        });
+        self.drivers = hosts.into_iter().map(|d| d.name).collect();
         self.default_channels = audio
             .iter()
             .find(|a| a.is_default)
@@ -1187,13 +1198,8 @@ impl Data {
             .into_iter()
             .map(|d| (d.name, d.output_channels))
             .collect();
-        self.midi = app
-            .devices_list_midi()
-            .unwrap_or_default()
-            .into_iter()
-            .map(|d| d.name)
-            .collect();
-        self.set_control(app.control_view());
+        self.midi = midi.into_iter().map(|d| d.name).collect();
+        self.set_control(control);
         self.networks = network::interfaces().unwrap_or_else(|err| {
             log::warn!("the network interfaces cannot be listed: {err}");
             Vec::new()
@@ -1201,7 +1207,7 @@ impl Data {
         self.ndi = xhape_app::ndi::version();
         self.scan_web(app);
         self.inputs.clear();
-        for device in app.voice_inputs(driver.clone()).unwrap_or_default() {
+        for device in inputs {
             for channel in device.channels {
                 self.inputs.push(Microphone {
                     driver: driver.clone(),
@@ -1774,6 +1780,8 @@ pub fn create(
         });
         w.set_folded(groups.map(|name| fold_bit(name)).sum());
     }
+    // The newest state of the groups, and what makes one thread at a time save it.
+    let folds = Arc::new((AtomicI32::new(0), Mutex::new(())));
     w.on_fold(move |bit| {
         if let Some(w) = weak.upgrade() {
             w.set_folded(w.get_folded() ^ bit);
@@ -1786,12 +1794,17 @@ pub fn create(
                 // Saving would replace a file that could not be read: too much for a fold.
                 return;
             }
-            let folded = w.get_folded();
-            let groups = GROUPS.iter().filter(|name| folded & fold_bit(name) != 0);
-            let groups = groups.map(ToString::to_string).collect();
-            if let Err(err) = backend.preferences_change(Change::FoldedGroups { groups }) {
-                log::warn!("the folded groups of the preferences were not saved: {err}");
-            }
+            folds.0.store(w.get_folded(), Ordering::Release);
+            let (folds, backend) = (Arc::clone(&folds), backend.clone());
+            std::thread::spawn(move || {
+                let _one = folds.1.lock();
+                let folded = folds.0.load(Ordering::Acquire);
+                let groups = GROUPS.iter().filter(|name| folded & fold_bit(name) != 0);
+                let groups = groups.map(ToString::to_string).collect();
+                if let Err(err) = backend.preferences_change(Change::FoldedGroups { groups }) {
+                    log::warn!("the folded groups of the preferences were not saved: {err}");
+                }
+            });
         }
     });
     let weak = w.as_weak();
@@ -1850,7 +1863,7 @@ pub fn create(
                 shared.lock().unwrap().draw(&w);
                 return;
             }
-            let value = if index == -3 {
+            if index == -3 {
                 let dialog = rfd::FileDialog::new().set_directory(text.as_str());
                 let dialog = w
                     .window()
@@ -1858,22 +1871,24 @@ pub fn create(
                     .unwrap_or(dialog);
                 #[cfg(target_os = "linux")]
                 crate::windowing::set_gtk_picker_open(w.window(), true);
-                let folder = dialog.pick_folder();
-                #[cfg(target_os = "linux")]
-                crate::windowing::set_gtk_picker_open(w.window(), false);
-                let Some(folder) = folder else {
-                    return;
-                };
-                folder.to_string_lossy().into_owned()
-            } else {
-                text.to_string()
-            };
-            update(
-                &w,
-                app.clone(),
-                shared.clone(),
-                Some((id.to_string(), value, index)),
-            );
+                w.set_busy(true);
+                let (weak, app, shared) = (w.as_weak(), app.clone(), shared.clone());
+                std::thread::spawn(move || {
+                    let folder = dialog.pick_folder();
+                    let _ = weak.upgrade_in_event_loop(move |w| {
+                        #[cfg(target_os = "linux")]
+                        crate::windowing::set_gtk_picker_open(w.window(), false);
+                        w.set_busy(false);
+                        if let Some(folder) = folder {
+                            let folder = folder.to_string_lossy().into_owned();
+                            update(&w, app, shared, Some((id.to_string(), folder, index)));
+                        }
+                    });
+                });
+                return;
+            }
+            let edit = (id.to_string(), text.to_string(), index);
+            update(&w, app.clone(), shared.clone(), Some(edit));
         }
     });
     let weak = w.as_weak();

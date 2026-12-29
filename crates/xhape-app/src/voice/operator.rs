@@ -55,11 +55,7 @@ impl App {
             },
             |asset| {
                 *checked.entry(asset.id.clone()).or_insert_with(|| {
-                    let bytes = session
-                        .lock()
-                        .unwrap_or_else(PoisonError::into_inner)
-                        .asset_bytes(asset)
-                        .ok()?;
+                    let bytes = crate::audio::reader(session, asset).bytes().ok()?;
                     let extension = std::path::Path::new(&asset.file)
                         .extension()
                         .and_then(|e| e.to_str())?;

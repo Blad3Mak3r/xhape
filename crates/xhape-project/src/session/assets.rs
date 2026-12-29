@@ -10,7 +10,7 @@ use super::{ProjectState, Session, no_project};
 use crate::archive::{self, AssetSource};
 use crate::error::{ProjectError, Result};
 use crate::media;
-use crate::model::{AudioAsset, VIDEO_DIR, VideoAsset};
+use crate::model::{AudioAsset, Project, VIDEO_DIR, VideoAsset};
 use crate::preview::{AudioStamp, Preview, StoredPreview};
 
 /// Where the file of a video is: ready, or still inside the archive.
@@ -78,34 +78,107 @@ impl VideoExtract {
     }
 }
 
-impl Session {
-    /// The bytes of an asset, from wherever the session knows them to be.
-    pub fn asset_bytes(&self, asset: &AudioAsset) -> Result<Vec<u8>> {
-        if let Some(link) = &asset.link {
+/// Reads the audio of one asset. It owns what it needs and takes no [`Session`], as a drive can take long to answer and
+/// every edit waits for the session.
+#[derive(Debug, Clone)]
+pub struct AudioReader {
+    asset: AudioAsset,
+    source: Option<AssetSource>,
+    /// The `.xhape` of the document, which holds the waveforms of the linked audio.
+    document: Option<PathBuf>,
+    /// The waveform generated in this session.
+    stored: Option<Preview>,
+}
+
+impl AudioReader {
+    /// The bytes of the asset, from wherever the session knows them to be.
+    pub fn bytes(&self) -> Result<Vec<u8>> {
+        if let Some(link) = &self.asset.link {
+            // Asked first because it gives up on a drive that does not answer.
+            if !media::is_file(Path::new(&link.path)) {
+                return Err(ProjectError::MissingAsset(link.path.clone()));
+            }
             return fs::read(&link.path).map_err(|_| ProjectError::MissingAsset(link.path.clone()));
         }
-        match self.sources.get(&asset.id) {
+        match &self.source {
             Some(AssetSource::Disk(path)) => Ok(fs::read(path)?),
             Some(AssetSource::Archive(path)) => {
                 let (_, mut archive) = archive::open(path)?;
                 let mut bytes = Vec::new();
-                archive.asset_reader(&asset.file)?.read_to_end(&mut bytes)?;
+                archive
+                    .asset_reader(&self.asset.file)?
+                    .read_to_end(&mut bytes)?;
                 Ok(bytes)
             }
-            None => Err(ProjectError::MissingAsset(asset.id.clone())),
+            None => Err(ProjectError::MissingAsset(self.asset.id.clone())),
         }
     }
 
+    /// The stored waveform of the asset, without decoding it: one generated in this session, or the one
+    /// in the `.xhape` the asset is read from if it was made from the same audio.
+    pub fn preview(&self) -> Result<Option<Preview>> {
+        if let Some(stored) = &self.stored {
+            return Ok(Some(stored.clone()));
+        }
+        if self.asset.link.is_some() {
+            // Linked audio has no entry in the archive, so its stamp is the file's own.
+            let (Some(stamp), Some(path)) = (self.stamp(None), &self.document) else {
+                return Ok(None);
+            };
+            return archive::read_preview_of(path, &self.asset, Some(stamp)).or(Ok(None));
+        }
+        match &self.source {
+            Some(AssetSource::Archive(path)) => archive::read_preview(path, &self.asset),
+            _ => Ok(None),
+        }
+    }
+
+    /// What identifies the audio a preview was made from: the size and CRC of its bytes, or for
+    /// linked audio (read without the bytes) its size and modification time. `None` when a linked
+    /// file is gone.
+    pub fn stamp(&self, bytes: Option<&[u8]>) -> Option<AudioStamp> {
+        let Some(link) = &self.asset.link else {
+            return bytes.map(AudioStamp::of);
+        };
+        if !media::is_file(Path::new(&link.path)) {
+            return None;
+        }
+        let meta = fs::metadata(&link.path).ok()?;
+        let seconds = meta
+            .modified()
+            .ok()
+            .and_then(|time| time.duration_since(std::time::UNIX_EPOCH).ok())
+            .map_or(0, |since| since.as_secs());
+        Some(AudioStamp {
+            size: meta.len(),
+            crc32: crc32fast::hash(&seconds.to_le_bytes()),
+        })
+    }
+}
+
+impl Session {
+    /// What reads the audio of `asset`, to use after releasing the session.
+    pub fn audio_reader(&self, asset: &AudioAsset) -> AudioReader {
+        AudioReader {
+            asset: asset.clone(),
+            source: self.sources.get(&asset.id).cloned(),
+            document: self.path().map(Path::to_path_buf),
+            stored: self.previews.get(&asset.id).map(|s| s.preview.clone()),
+        }
+    }
+
+    /// The bytes of an asset. It reads the file under the session lock: only for opening a project.
+    pub fn asset_bytes(&self, asset: &AudioAsset) -> Result<Vec<u8>> {
+        self.audio_reader(asset).bytes()
+    }
+
     /// Where the file of a video is, without ever copying anything: the imported file itself, the
-    /// copy of an embedded entry already in `cache`, or the job that makes that copy. Cheap, so it
-    /// is safe under the session lock; run the job ([`VideoExtract::run`]) after releasing it.
+    /// copy of an embedded entry already in `cache`, or the job that makes that copy. It is safe under the
+    /// session lock: a linked file, which can be on a drive that does not answer, is not looked at, so it can be
+    /// missing. Run the job ([`VideoExtract::run`]) after releasing the lock.
     pub fn video_lookup(&self, asset: &VideoAsset, cache: &Path) -> Result<VideoLookup> {
         if let Some(link) = &asset.link {
-            // Offline media is an error for this one video, which its caller shows as offline.
-            return Path::new(&link.path)
-                .is_file()
-                .then(|| VideoLookup::Ready(PathBuf::from(&link.path)))
-                .ok_or_else(|| ProjectError::MissingAsset(link.path.clone()));
+            return Ok(VideoLookup::Ready(PathBuf::from(&link.path)));
         }
         match self.sources.get(&asset.id) {
             Some(AssetSource::Disk(path)) => Ok(VideoLookup::Ready(path.clone())),
@@ -171,53 +244,34 @@ impl Session {
             .collect()
     }
 
-    /// The media of the document, linked or embedded, and which of them are offline.
-    pub fn media_list(&self) -> media::MediaList {
-        self.document.as_ref().map_or(
-            media::MediaList {
-                items: Vec::new(),
-                missing: 0,
-            },
-            |d| media::list(&d.project),
-        )
-    }
-
-    /// Links the media `id` to the file at `file`, and the other offline media found beside it.
-    /// Answers with how many it linked.
-    pub fn media_relink(&mut self, id: &str, file: &Path) -> Result<(ProjectState, usize)> {
-        let mut count = 0;
-        let state = self.change(|project, _| {
-            count = media::relink(project, id, file)?;
+    /// Links the media of the document to where `found` has them, a copy of the project that [`media::relink`] or
+    /// [`media::search_folder`] worked on without the session.
+    pub fn media_links(&mut self, found: &Project) -> Result<ProjectState> {
+        self.change(|project, _| {
+            media::take_links(project, found);
             Ok(())
-        })?;
-        Ok((state, count))
+        })
     }
 
-    /// Looks for the offline media in `folder` and under it. Answers with how many it found and how
-    /// many are still offline.
-    pub fn media_search(&mut self, folder: &Path) -> Result<(ProjectState, usize, usize)> {
-        let (mut found, mut left) = (0, 0);
-        let state = self.change(|project, _| {
-            (found, left) = media::search_folder(project, folder)?;
-            Ok(())
-        })?;
-        Ok((state, found, left))
-    }
-
-    /// What collecting the media would copy, for [`media::CollectPlan::run`] to do without the
-    /// session. The project must be saved: the media goes beside its file.
-    pub fn media_collect_plan(&self) -> Result<media::CollectPlan> {
+    /// What finds out what collecting the media would copy, and then [`media::CollectPlan::run`] does, both without the
+    /// session as they look at the files. The project must be saved: the media goes beside its file.
+    pub fn media_collect_plan(
+        &self,
+    ) -> Result<impl FnOnce() -> Result<media::CollectPlan> + use<>> {
         let document = self.document.as_ref().ok_or_else(no_project)?;
         let xhape_file = document
             .path
-            .as_deref()
+            .clone()
             .ok_or_else(|| ProjectError::Invalid("media.error.unsaved".into()))?;
-        media::plan_collect(
-            &document.project,
-            xhape_file,
-            |id| self.sources.get(id).cloned(),
-            archive::entry_size,
-        )
+        let (project, sources) = (document.project.clone(), self.sources.clone());
+        Ok(move || {
+            media::plan_collect(
+                &project,
+                &xhape_file,
+                |id| sources.get(id).cloned(),
+                archive::entry_size,
+            )
+        })
     }
 
     /// Links the media to the files [`media::CollectPlan::run`] made. The project is changed, so it
@@ -250,47 +304,9 @@ impl Session {
         Ok(state)
     }
 
-    /// The stored waveform of an asset, without decoding it: one generated in this session, or the one
-    /// in the `.xhape` the asset is read from if it was made from the same audio.
-    pub fn preview(&self, asset: &AudioAsset) -> Result<Option<Preview>> {
-        if let Some(stored) = self.previews.get(&asset.id) {
-            return Ok(Some(stored.preview.clone()));
-        }
-        if asset.link.is_some() {
-            // Linked audio has no entry in the archive, so its stamp is the file's own.
-            let (Some(stamp), Some(path)) = (self.stamp_of(asset, None), self.path()) else {
-                return Ok(None);
-            };
-            return archive::read_preview_of(path, asset, Some(stamp)).or(Ok(None));
-        }
-        match self.sources.get(&asset.id) {
-            Some(AssetSource::Archive(path)) => archive::read_preview(path, asset),
-            _ => Ok(None),
-        }
-    }
-
     /// The file the document was opened from or saved to.
     pub(super) fn path(&self) -> Option<&Path> {
         self.document.as_ref()?.path.as_deref()
-    }
-
-    /// What identifies the audio a preview was made from: the size and CRC of its bytes, or for
-    /// linked audio (read without the bytes) its size and modification time. `None` when a linked
-    /// file is gone.
-    pub fn stamp_of(&self, asset: &AudioAsset, bytes: Option<&[u8]>) -> Option<AudioStamp> {
-        let Some(link) = &asset.link else {
-            return bytes.map(AudioStamp::of);
-        };
-        let meta = fs::metadata(&link.path).ok()?;
-        let seconds = meta
-            .modified()
-            .ok()
-            .and_then(|time| time.duration_since(std::time::UNIX_EPOCH).ok())
-            .map_or(0, |since| since.as_secs());
-        Some(AudioStamp {
-            size: meta.len(),
-            crc32: crc32fast::hash(&seconds.to_le_bytes()),
-        })
     }
 
     /// Keeps the waveform of the audio with this `stamp` for the next save.

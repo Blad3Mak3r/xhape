@@ -119,6 +119,7 @@ pub struct GraphEditor {
     timer: Timer,
     asking: RefCell<Option<Resume>>,
     forced: Cell<bool>,
+    saving: Cell<bool>,
     generation: Cell<u64>,
     textured: Cell<bool>,
     viewer_cursor: Cell<usize>,
@@ -257,6 +258,7 @@ impl GraphEditor {
             timer: Timer::default(),
             asking: RefCell::default(),
             forced: Cell::default(),
+            saving: Cell::default(),
             generation: Cell::default(),
             textured: Cell::new(true),
             viewer_cursor: Cell::default(),
@@ -502,10 +504,45 @@ impl GraphEditor {
         self.window.set_preview_status("".into());
     }
 
-    pub(crate) fn can_discard(&self) -> bool {
-        // Not held across the dialog: its message loop runs the window's callbacks, which edit the draft.
-        let dirty = self.draft.borrow().dirty();
-        !dirty || self.confirm("graph.unsaved", "graph.discardBody")
+    /// What to ask before the window goes with a draft that was not saved: a native dialog owned by this window, so that
+    /// it opens in front of it. It is shown on another thread, since the show goes on meanwhile.
+    pub(crate) fn unsaved_question(&self) -> Option<rfd::MessageDialog> {
+        use slint::winit_030::WinitWindowAccessor;
+        if !self.draft.borrow().dirty() {
+            return None;
+        }
+        let dialog = rfd::MessageDialog::new()
+            .set_title(self.say("graph.unsaved"))
+            .set_description(self.say("graph.discardBody"))
+            .set_buttons(rfd::MessageButtons::OkCancel);
+        let owned = self
+            .window
+            .window()
+            .with_winit_window(|owner| dialog.clone().set_parent(owner));
+        Some(owned.unwrap_or(dialog))
+    }
+
+    /// Runs `work` on a thread of its own; `done` gets the answer on the UI thread, if this editor is still there.
+    fn background<T: Send + 'static>(
+        &self,
+        work: impl FnOnce(&App) -> T + Send + 'static,
+        done: impl FnOnce(&Rc<Self>, T) + Send + 'static,
+    ) {
+        let (app, project) = (Arc::clone(&self.app), Arc::clone(&self.project_work));
+        let spawned = std::thread::Builder::new()
+            .name("xhape-graph-work".into())
+            .spawn(move || {
+                if let Some(answer) = project.run(|| work(&app)) {
+                    crate::shell::on_graph(move |editor| {
+                        if Arc::ptr_eq(&project, &editor.project_work) && project.active() {
+                            done(editor, answer);
+                        }
+                    });
+                }
+            });
+        if let Err(err) = spawned {
+            log::error!("no thread for the work of the graph editor: {err}");
+        }
     }
 
     /// True when the draft can be left. Otherwise asks in the window and answers false: `answer` then runs `resume`
@@ -565,24 +602,6 @@ impl GraphEditor {
                 self.forced.set(false);
             }
         }
-    }
-
-    /// Asks through a native dialog owned by this window, so that it opens in front of it and the
-    /// window stays blocked until it is answered, instead of waiting behind it unnoticed.
-    fn confirm(&self, title: &str, body: &str) -> bool {
-        use slint::winit_030::WinitWindowAccessor;
-        let dialog = rfd::MessageDialog::new()
-            .set_title(self.say(title))
-            .set_description(self.say(body))
-            .set_buttons(rfd::MessageButtons::OkCancel);
-        let answer = self
-            .window
-            .window()
-            .with_winit_window(|owner| dialog.clone().set_parent(owner).show());
-        matches!(
-            answer.unwrap_or_else(|| dialog.show()),
-            rfd::MessageDialogResult::Ok
-        )
     }
 
     fn open(&self, patch: Patch, saved: bool) {
@@ -1585,29 +1604,42 @@ impl GraphEditor {
                 Resume::RemoveGraph,
             ),
             "import" if self.guard(Resume::Action(key.into())) => {
-                if let Some(path) = rfd::FileDialog::new()
-                    .add_filter(
-                        self.say("graph.importFilter"),
-                        &["xhapegraph", "fs", "frag", "isf"],
-                    )
-                    .pick_file()
-                {
-                    match self.app.graph_import(&path) {
-                        Ok(patch) => self.open(patch, false),
-                        Err(error) => self.message(error),
-                    }
-                }
+                let dialog = rfd::FileDialog::new().add_filter(
+                    self.say("graph.importFilter"),
+                    &["xhapegraph", "fs", "frag", "isf"],
+                );
+                let before = self.draft.borrow().patch.clone();
+                self.background(
+                    move |app| dialog.pick_file().map(|path| app.graph_import(&path)),
+                    move |editor, read| match read {
+                        // The draft was worked on while the dialog was open.
+                        Some(Ok(_)) if editor.draft.borrow().patch != before => {
+                            editor.message("the graph changed while you were editing it");
+                        }
+                        Some(Ok(patch)) => editor.open(patch, false),
+                        Some(Err(error)) => editor.message(error),
+                        None => {}
+                    },
+                );
             }
             "export" => {
                 let patch = self.draft.borrow().patch.clone();
-                if let Some(patch) = patch
-                    && let Some(path) = rfd::FileDialog::new()
+                if let Some(patch) = patch {
+                    let dialog = rfd::FileDialog::new()
                         .add_filter(self.say("graph.exportFilter"), &["xhapegraph"])
-                        .set_file_name(format!("{}.xhapegraph", patch.name))
-                        .save_file()
-                    && let Err(error) = self.app.graph_export(path, &patch)
-                {
-                    self.message(error);
+                        .set_file_name(format!("{}.xhapegraph", patch.name));
+                    self.background(
+                        move |app| {
+                            dialog
+                                .save_file()
+                                .map_or(Ok(()), |path| app.graph_export(path, &patch))
+                        },
+                        |editor, done| {
+                            if let Err(error) = done {
+                                editor.message(error);
+                            }
+                        },
+                    );
                 }
             }
             "pause" => self.window.set_paused(!self.window.get_paused()),
@@ -1624,18 +1656,43 @@ impl GraphEditor {
         }
     }
 
+    /// Saves the draft in the show. Off the UI thread: a shader is drawn to know what it costs.
     fn save(&self) {
+        if self.saving.get() {
+            return;
+        }
         let (patch, expected) = {
             let draft = self.draft.borrow();
             (draft.patch.clone(), draft.saved.clone())
         };
         let Some(patch) = patch else { return };
-        match self.app.graph_save(patch, expected, self.project.clone()) {
+        self.saving.set(true);
+        self.window.set_failed(false);
+        self.window.set_status(self.say("graph.saving").into());
+        let (sent, project) = (patch.clone(), self.project.clone());
+        self.background(
+            move |app| app.graph_save(patch, expected, project),
+            move |editor, saved| {
+                editor.saving.set(false);
+                editor.saved(&sent, saved);
+            },
+        );
+    }
+
+    /// The show has the graph that was `sent`, or says why not. What was edited meanwhile stays in the draft.
+    fn saved(&self, sent: &Patch, saved: xhape_project::Result<Patch>) {
+        match saved {
             Ok(patch) => {
-                let mut draft = self.draft.borrow_mut();
-                draft.patch = Some(patch.clone());
-                draft.saved = Some(patch);
-                drop(draft);
+                {
+                    let mut draft = self.draft.borrow_mut();
+                    let edited = draft.patch.as_ref() != Some(sent);
+                    if draft.patch.as_ref().is_some_and(|open| open.id == patch.id) {
+                        if !edited {
+                            draft.patch = Some(patch.clone());
+                        }
+                        draft.saved = Some(patch);
+                    }
+                }
                 self.invalidate_frames();
                 self.window.set_status("".into());
                 self.load_library();

@@ -105,7 +105,7 @@ fn open_midi_clock(
 pub(super) fn shut(stop: &AtomicBool, handle: JoinHandle<()>) {
     stop.store(true, Ordering::Relaxed);
     handle.thread().unpark();
-    let _ = handle.join();
+    join_within(handle, CLOSING);
 }
 
 impl Follower {

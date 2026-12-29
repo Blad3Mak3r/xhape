@@ -125,6 +125,16 @@ const SAID: &[(&str, &str, bool)] = &[
     ("a video is being converted", "error.converting", false),
     ("the conversion was cancelled", "error.cancelled", false),
     ("audio device not found: ", "error.audio.gone", true),
+    (
+        "the audio device does not answer",
+        "error.audio.silent",
+        false,
+    ),
+    (
+        "the MIDI service does not answer",
+        "error.midi.silent",
+        false,
+    ),
     ("no default audio output", "error.audio.none", false),
     (" Hz", "error.audio.format", false),
     ("stop microphone recording", "error.recordingVoice", false),
@@ -270,6 +280,14 @@ mod tests {
             told("media file is missing: a b.wav"),
             "error.missingMedia(a b.wav)"
         );
+    }
+
+    #[test]
+    fn a_device_that_does_not_answer_should_be_told_with_and_without_its_name() {
+        for name in ["", "Scarlett 2i2"] {
+            let error = format!("the audio device does not answer: {name}");
+            assert_eq!(told(&error), "error.audio.silent");
+        }
     }
 
     #[test]

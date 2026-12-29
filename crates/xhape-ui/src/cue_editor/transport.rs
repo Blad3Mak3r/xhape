@@ -91,7 +91,8 @@ impl CueEditor {
 
     pub(super) fn play(self: &Rc<Self>) {
         if self.state.borrow().info.is_none() {
-            // The devices may be back: try to open the output again, then play.
+            // The devices may be back: try to open the output again, then play. One that does not answer takes a while.
+            self.tell("transport.opening");
             return self.reopen_output_then(Command::Play);
         }
         self.send(Command::Play);
@@ -115,7 +116,11 @@ impl CueEditor {
             },
             |editor, opened| {
                 match opened {
-                    Ok(info) => editor.state.borrow_mut().info = Some(info),
+                    Ok(info) => {
+                        editor.state.borrow_mut().info = Some(info);
+                        let data = editor.window.global::<crate::TimelineData>();
+                        data.set_message(Default::default());
+                    }
                     Err(err) => {
                         log::warn!("the output did not open: {err}");
                         editor.transport_failed(&err);

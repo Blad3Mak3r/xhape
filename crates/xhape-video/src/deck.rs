@@ -17,7 +17,7 @@ use xhape_project::vj_modulation::{Band, Sound};
 use xhape_project::{Timeline, TrackKind, VideoFit};
 use xhape_svg::Svg;
 
-use crate::decode::{Frame, Texture};
+use crate::decode::{Frame, Texture, VideoError};
 use crate::generate::{self, Moment, RainingText, Scene};
 use crate::grid::GridPlay;
 use crate::layers::{Cue, Layer, layers, upcoming};
@@ -203,6 +203,8 @@ pub struct VideoDeck {
     /// One parsed SVG per clip id, with the picture last drawn of it: an SVG is drawn again, as
     /// vectors, only when the size it covers changes.
     svgs: HashMap<String, SvgClip>,
+    /// The SVG files being read, by clip.
+    opening: HashMap<String, SvgOpening>,
     /// Clips whose file could not be opened, kept so it is not retried on every call.
     failed: HashMap<String, (String, PathBuf)>,
     /// The files of the clips that failed since they were last taken with [`Self::take_failures`].
@@ -251,6 +253,30 @@ impl Pushed {
             travel: self.gone,
             ..sound.clone()
         }
+    }
+}
+
+/// An SVG file being read on a thread, as its drive can take long to answer.
+struct SvgOpening {
+    asset: String,
+    path: PathBuf,
+    read: mpsc::Receiver<Result<Svg, VideoError>>,
+}
+
+impl SvgOpening {
+    fn start(asset: &str, path: PathBuf) -> std::io::Result<Self> {
+        let (tell, read) = mpsc::channel();
+        let file = path.clone();
+        std::thread::Builder::new()
+            .name("xhape-svg".into())
+            .spawn(move || {
+                let _ = tell.send(open_svg(&file));
+            })?;
+        Ok(Self {
+            asset: asset.to_owned(),
+            path,
+            read,
+        })
     }
 }
 
@@ -506,6 +532,7 @@ impl VideoDeck {
             resolve: Box::new(resolve),
             players: HashMap::new(),
             svgs: HashMap::new(),
+            opening: HashMap::new(),
             failed: HashMap::new(),
             failures: Vec::new(),
             generated: HashMap::new(),
@@ -1055,6 +1082,8 @@ impl VideoDeck {
         }
         self.svgs
             .retain(|clip, svg| near.contains(&(clip, &svg.asset)));
+        self.opening
+            .retain(|clip, svg| near.contains(&(clip, &svg.asset)));
         self.failed
             .retain(|clip, (asset, _)| !near.iter().any(|(id, of)| id == clip && of != asset));
         for &(clip, asset) in near {
@@ -1070,6 +1099,29 @@ impl VideoDeck {
             if self.svgs.contains_key(clip) || self.failed.contains_key(clip) {
                 continue;
             }
+            if let Some(opening) = self.opening.get(clip) {
+                match opening.read.try_recv() {
+                    Err(mpsc::TryRecvError::Empty) => {}
+                    Ok(Ok(svg)) => {
+                        self.opening.remove(clip);
+                        self.svgs.insert(
+                            clip.to_owned(),
+                            SvgClip {
+                                asset: asset.to_owned(),
+                                svg,
+                                size: (0, 0),
+                                frame: None,
+                            },
+                        );
+                    }
+                    Ok(Err(_)) | Err(mpsc::TryRecvError::Disconnected) => {
+                        let path = opening.path.clone();
+                        self.opening.remove(clip);
+                        self.fail((clip, asset), path);
+                    }
+                }
+                continue;
+            }
             if let Some(player) = self.take_idle(clip, asset) {
                 self.players.insert(clip.to_owned(), player);
                 continue;
@@ -1080,17 +1132,9 @@ impl VideoDeck {
                 continue;
             };
             if xhape_svg::is_svg(&path) {
-                match open_svg(&path) {
-                    Ok(svg) => {
-                        self.svgs.insert(
-                            clip.to_owned(),
-                            SvgClip {
-                                asset: asset.to_owned(),
-                                svg,
-                                size: (0, 0),
-                                frame: None,
-                            },
-                        );
+                match SvgOpening::start(asset, path.clone()) {
+                    Ok(opening) => {
+                        self.opening.insert(clip.to_owned(), opening);
                     }
                     Err(_) => self.fail((clip, asset), path),
                 }

@@ -43,6 +43,12 @@ impl VideoProbe {
         !self.still && xhape_video::interframe(&self.codec)
     }
 
+    /// How many frames of a timeline at `rate` it lasts.
+    pub fn timeline_frames(&self, rate: xhape_project::FrameRate) -> u64 {
+        let own = xhape_video::Rate::new(self.rate_num, self.rate_den);
+        xhape_video::timeline_frames(self.frames, own, rate)
+    }
+
     /// How long the video lasts, in seconds.
     pub fn seconds(&self) -> f64 {
         xhape_video::video_seconds(
@@ -88,11 +94,7 @@ impl VideoProbes {
         rate: xhape_project::FrameRate,
     ) -> Option<u64> {
         let info = self.probe(session, asset, false).ok()?;
-        Some(xhape_video::timeline_frames(
-            info.frames,
-            xhape_video::Rate::new(info.rate_num, info.rate_den),
-            rate,
-        ))
+        Some(info.timeline_frames(rate))
     }
 
     /// The size of the composition the clips are sized into and the mapping measures its picture
@@ -119,6 +121,10 @@ impl VideoProbes {
             .unwrap_or_else(PoisonError::into_inner)
             .video_lookup(asset, &self.cache)?;
         match lookup {
+            // Offline media is an error for this one video, which its caller shows as offline.
+            VideoLookup::Ready(path) if !xhape_project::media::is_file(&path) => Err(
+                ProjectError::MissingAsset(path.to_string_lossy().into_owned()),
+            ),
             VideoLookup::Ready(path) => Ok(path),
             VideoLookup::Extract(job) if wait => job.run(),
             VideoLookup::Extract(job) => Err(ProjectError::Extracting(job.entry().to_owned())),
@@ -358,11 +364,7 @@ impl App {
             s.video_clip_asset(id)?
         };
         let info = self.video_probes.probe(&self.session, &asset, true)?;
-        let frames = xhape_video::timeline_frames(
-            info.frames,
-            xhape_video::Rate::new(info.rate_num, info.rate_den),
-            rate,
-        );
+        let frames = info.timeline_frames(rate);
         self.session
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
@@ -436,7 +438,10 @@ impl App {
             .unwrap_or_else(PoisonError::into_inner)
             .video_lookup_id(asset, self.video_probes.cache())?;
         let path = match lookup {
-            VideoLookup::Ready(path) => path,
+            VideoLookup::Ready(path) => {
+                xhape_project::media::reach(&path)?;
+                path
+            }
             VideoLookup::Extract(job) => job.run()?,
         };
         hover_jpeg(&path)

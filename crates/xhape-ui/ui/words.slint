@@ -1037,6 +1037,7 @@ export global Words {
         if key == "graph.sharedParameters" { return @tr("graph.sharedParameters" => "Shared by every use of this graph"); }
         if key == "graph.discardBody" { return @tr("graph.discardBody" => "Discard the changes to this graph draft?"); }
         if key == "graph.discard" { return @tr("graph.discard" => "Discard"); }
+        if key == "graph.saving" { return @tr("graph.saving" => "Checking and saving the graph…"); }
         if key == "graph.unsaved" { return @tr("graph.unsaved" => "Draft changes"); }
         if key == "graph.previewNoInput" { return @tr("graph.previewNoInput" => "Waiting for a playing clip in a VJ monitor or output…"); }
         if key == "graph.delete" { return @tr("graph.delete" => "Delete graph"); }
@@ -2399,6 +2400,9 @@ export global Words {
         if key == "error.audio.stopped" { return @tr("error.audio.stopped" => "The output is not running."); }
         if key == "error.recordingVoice" { return @tr("error.recordingVoice" => "Stop the microphone recording first."); }
         if key == "error.midi.gone" { return @tr("error.midi.gone" => "The MIDI port is not connected."); }
+        if key == "transport.opening" { return @tr("transport.opening" => "Opening the audio device…"); }
+        if key == "error.audio.silent" { return @tr("error.audio.silent" => "The audio device does not answer. Check that it is connected and choose it again in Preferences."); }
+        if key == "error.midi.silent" { return @tr("error.midi.silent" => "The MIDI service of this computer does not answer."); }
         if key == "error.midi.none" { return @tr("error.midi.none" => "MIDI is not available on this computer."); }
         if key == "error.microphone" { return @tr("error.microphone" => "The microphone is not available. Check that it is connected and that Xhape may use it."); }
         if key == "error.recording" { return @tr("error.recording" => "A recording is already running."); }

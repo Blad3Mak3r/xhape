@@ -74,6 +74,16 @@ pub fn on_converter(job: impl FnOnce(&Rc<crate::converter::Converter>) + Send + 
     });
 }
 
+/// Runs `job` on the UI thread with the graph editor, when it is open, from any thread.
+pub(crate) fn on_graph(job: impl FnOnce(&Rc<GraphEditor>) + Send + 'static) {
+    on_ui(move |shell| {
+        let graph = shell.windows.borrow().graph.clone();
+        if let Some(graph) = graph {
+            job(&graph);
+        }
+    });
+}
+
 /// Runs `job` on the UI thread with the VJ editor that is open, from any thread.
 pub fn on_vj(job: impl FnOnce(&Rc<VjEditor>) + Send + 'static) {
     on_ui(move |shell| {
@@ -135,6 +145,8 @@ pub struct Shell {
     about_update: RefCell<Option<UpdateView>>,
     preferences: RefCell<Option<crate::PreferencesWindow>>,
     changing_project: Cell<bool>,
+    /// The question of [`Shell::leave_tools`] is open.
+    asking_to_leave: Cell<bool>,
 }
 
 /// Shows a window, watching for the wgpu device it renders with.
@@ -162,6 +174,7 @@ impl Shell {
             about_update: RefCell::default(),
             preferences: RefCell::default(),
             changing_project: Cell::default(),
+            asking_to_leave: Cell::default(),
         });
         SHELL.with(|cell| {
             let _ = cell.set(Rc::clone(&shell));
@@ -1104,7 +1117,8 @@ impl Shell {
             self.windows.borrow_mut().editor = Some(editor.clone());
             editor.start();
         }
-        self.show_web(self.app.web_summary());
+        // Opening the server of the remote may take a while, and it is asked for with it locked.
+        self.background(App::web_summary, Self::show_web);
         self.app.pending_open().take();
         Ok(())
     }
@@ -1127,9 +1141,25 @@ impl Shell {
         self.changing_project.get()
     }
 
-    fn can_close_tools(&self) -> bool {
+    /// Does `then` once the tools of the editor can be closed: a graph with changes that were not saved asks first.
+    fn leave_tools(self: &Rc<Self>, then: impl FnOnce(&Rc<Self>) + Send + 'static) {
+        if self.changing_project() || self.asking_to_leave.get() {
+            return;
+        }
         let graph = self.windows.borrow().graph.clone();
-        graph.is_none_or(|graph| graph.can_discard())
+        let Some(question) = graph.and_then(|graph| graph.unsaved_question()) else {
+            return then(self);
+        };
+        let asked = self.background(
+            move |_| matches!(question.show(), rfd::MessageDialogResult::Ok),
+            |shell, leave| {
+                shell.asking_to_leave.set(false);
+                if leave && !shell.changing_project() {
+                    then(shell);
+                }
+            },
+        );
+        self.asking_to_leave.set(asked);
     }
 
     /// The tools of the editor go with it.
@@ -1190,24 +1220,24 @@ impl Shell {
         project: Arc<ProjectWork>,
         make: impl FnOnce(&App, &ProjectRevision) -> Result<Option<Document>, String> + Send + 'static,
     ) {
-        if self.changing_project() || !self.can_close_tools() {
-            return;
-        }
-        self.change_editor(project, make, |shell, document| {
-            if let Err(err) = shell.show_editor(document) {
-                shell.show_welcome()?;
-                shell.close_editors();
-                return Err(err);
-            }
-            Ok(())
+        self.leave_tools(|shell| {
+            shell.change_editor(project, make, |shell, document| {
+                if let Err(err) = shell.show_editor(document) {
+                    shell.show_welcome()?;
+                    shell.close_editors();
+                    return Err(err);
+                }
+                Ok(())
+            });
         });
     }
 
     /// Replaces the editor with the welcome window once the show can be left.
     pub(crate) fn leave_editor(self: &Rc<Self>, project: Arc<ProjectWork>) {
-        if self.changing_project() || !self.can_close_tools() {
-            return;
-        }
+        self.leave_tools(|shell| shell.close_editor(project));
+    }
+
+    fn close_editor(self: &Rc<Self>, project: Arc<ProjectWork>) {
         if let Err(err) = self.show_welcome() {
             self.project_change_failed(&err);
             return;

@@ -87,7 +87,7 @@ impl Drop for MidiLink {
     fn drop(&mut self) {
         self.stop = None;
         if let Some(thread) = self.thread.take() {
-            let _ = thread.join();
+            patience::join_within(thread, patience::CLOSING);
         }
     }
 }

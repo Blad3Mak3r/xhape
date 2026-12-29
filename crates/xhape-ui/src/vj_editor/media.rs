@@ -103,14 +103,29 @@ impl VjEditor {
     }
 
     /// Reads, in a thread each, the videos of the show that were not yet: probing, thumbnails and the sound, as the
-    /// loading bar of their clips shows.
+    /// loading bar of their clips shows. Which are offline is found off the UI thread: a drive may not answer.
     pub(super) fn load_media(self: &Rc<Self>) {
+        let ticket = self.media_ticket.get().wrapping_add(1);
+        self.media_ticket.set(ticket);
+        let project = self.state.borrow().document.project().clone();
+        self.background(
+            move |_| {
+                xhape_project::media::offline_ids(&project)
+                    .into_iter()
+                    .collect()
+            },
+            move |editor, offline| {
+                if editor.media_ticket.get() == ticket {
+                    editor.load_online(offline);
+                }
+            },
+        );
+    }
+
+    fn load_online(self: &Rc<Self>, offline: HashSet<String>) {
         let todo: Vec<VideoAsset> = {
             let mut state = self.state.borrow_mut();
             let project = state.document.project();
-            let offline: HashSet<String> = xhape_project::media::offline_ids(project)
-                .into_iter()
-                .collect();
             let videos = project.videos.clone();
             let changed = state.library.offline != offline;
             state.library.offline = offline;

@@ -12,6 +12,8 @@ use xhape_project::{
     media_kind,
 };
 
+use xhape_project::media::reach;
+
 use crate::cues::samples_of;
 use crate::{App, SharedSession, vj_media_tempos};
 
@@ -46,13 +48,19 @@ impl App {
         let mut staged = Vec::new();
         for path in paths {
             let file = match media_kind(path) {
-                Some(kind @ (MediaKind::Audio | MediaKind::Video)) => {
+                Some(kind @ (MediaKind::Audio | MediaKind::Video)) if reach(path).is_ok() => {
                     stage(&self.session, &self.audio, path, kind, rate)
                 }
                 _ => None,
             };
             match file {
-                Some(file) => staged.push(file),
+                Some(file) => {
+                    // Its length is asked below, where nothing waits for a file.
+                    if let Dropped::Video(asset) = &file.media {
+                        let _ = self.video_probes().read(&self.session, asset);
+                    }
+                    staged.push(file);
+                }
                 None => log::warn!("dropped file {} left out", path.display()),
             }
         }
@@ -74,8 +82,9 @@ impl App {
         at: DropAt,
     ) -> Result<DropPlaced> {
         log::info!("{} files dropped on the grid", paths.len());
+        let files = grid_media(paths);
+        files.iter().try_for_each(|file| reach(file))?;
         self.run(|s| {
-            let files = grid_media(paths);
             let tempos = vj_media_tempos::load(&self.paths)?;
             s.update(project.clone())?;
             let state = s.drop_on_grid(&files, layer, at)?;
@@ -91,8 +100,9 @@ impl App {
     /// undo step. What is not media is counted as left out.
     pub fn project_add_vj_media(&self, project: Project, paths: &[PathBuf]) -> Result<DropPlaced> {
         log::info!("{} files added to the media", paths.len());
+        let files = grid_media(paths);
+        files.iter().try_for_each(|file| reach(file))?;
         self.run(|s| {
-            let files = grid_media(paths);
             let tempos = vj_media_tempos::load(&self.paths)?;
             s.update(project.clone())?;
             let state = s.add_vj_media(&files)?;

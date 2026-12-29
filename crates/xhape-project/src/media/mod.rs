@@ -83,12 +83,9 @@ impl Entry<'_> {
     }
 
     fn offline(&self) -> bool {
-        self.link.is_some_and(|link| !is_file(&link.path))
+        self.link
+            .is_some_and(|link| !is_file(Path::new(&link.path)))
     }
-}
-
-fn is_file(path: &str) -> bool {
-    Path::new(path).is_file()
 }
 
 /// The kind of media a file is by its extension, or `None` for one that is none of them.
@@ -153,12 +150,27 @@ fn link_mut<'a>(project: &'a mut Project, id: &str) -> Option<&'a mut Option<Med
         .map(|v| &mut v.link)
 }
 
+/// Gives the media of `project` the links they have in `from`, another state of the same project.
+pub fn take_links(project: &mut Project, from: &Project) {
+    let audio = from.assets.iter().map(|a| (&a.id, &a.link));
+    let video = from.videos.iter().map(|v| (&v.id, &v.link));
+    for (id, link) in audio.chain(video) {
+        if link.is_some()
+            && let Some(slot) = link_mut(project, id)
+        {
+            slot.clone_from(link);
+        }
+    }
+}
+
 mod collect;
 mod list;
+mod presence;
 mod relink;
 #[cfg(test)]
 mod support;
 
 pub use collect::*;
 pub use list::*;
+pub use presence::*;
 pub use relink::*;

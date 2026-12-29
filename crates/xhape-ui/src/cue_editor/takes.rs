@@ -21,9 +21,9 @@ impl CueEditor {
 
     pub(super) fn take_action(self: &Rc<Self>, action: Take) {
         match action {
-            Take::Silence => self.app.voice_preview_stop(),
+            Take::Silence => self.background(App::voice_preview_stop, |_, ()| {}),
             Take::Close => {
-                self.app.voice_preview_stop();
+                self.background(App::voice_preview_stop, |_, ()| {});
                 self.show_takes(None);
             }
             Take::Listen(id) => self.background(
@@ -35,12 +35,14 @@ impl CueEditor {
                 },
             ),
             Take::Attach { id, recover } => {
-                self.app.voice_preview_stop();
                 let project = self.state.borrow().document.project().clone();
                 let previous = self.jobs.borrow_mut().takes.take();
                 self.show_takes(Some(Takes::Working));
                 self.background(
-                    move |app| app.voice_commit(project, id, recover),
+                    move |app| {
+                        app.voice_preview_stop();
+                        app.voice_commit(project, id, recover)
+                    },
                     move |editor, result| match result {
                         Ok(state) => {
                             editor.jobs.borrow_mut().takes = None;
@@ -56,7 +58,6 @@ impl CueEditor {
             }
             action => {
                 self.app.watches().stop(WATCH);
-                self.app.voice_preview_stop();
                 let project = self.state.borrow().document.project().clone();
                 self.show_takes(Some(Takes::Working));
                 self.background(

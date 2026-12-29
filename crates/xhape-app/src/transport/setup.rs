@@ -316,6 +316,11 @@ impl App {
             let list = self.cue_list(&project, timeline);
             let Programme { set, mut warnings } = self.programme(&project, timeline, &list);
             let _transition = transition();
+            let missing = lock(&self.output)
+                .as_ref()
+                .map(|running| running.output.missing_ports(timeline))
+                .unwrap_or_default();
+            let ports = CuePorts::open(missing);
             match lock(&self.output).as_mut() {
                 Some(running) => {
                     running.cues.replace(list);
@@ -324,6 +329,7 @@ impl App {
                         timeline,
                         &project.output.osc,
                         &project.output.dmx,
+                        ports,
                     ));
                     if let Some(pending) = &mut running.pending_audio {
                         pending.programme = Programme {
