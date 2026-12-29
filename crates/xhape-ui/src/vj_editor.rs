@@ -201,6 +201,7 @@ pub struct VjEditor {
     inspector: RefCell<InspectorView>,
     /// What the library panel lists, and the state of its tab, filter and picked file.
     library: RefCell<LibraryView>,
+    media_ticket: Cell<u32>,
     /// The presets, and which menu, question or list of them is open.
     presets: RefCell<Presets>,
     /// The layout of the panels, and what is written of it into the window.
@@ -484,6 +485,7 @@ impl VjEditor {
             view: RefCell::default(),
             inspector: RefCell::default(),
             library: RefCell::default(),
+            media_ticket: Cell::new(0),
             presets: RefCell::default(),
             dock: RefCell::default(),
             monitors: RefCell::new(monitors),
@@ -995,14 +997,12 @@ impl VjEditor {
         self.sync_presets();
     }
 
-    /// Reads the keys and the size of the clips, then opens the output.
+    /// Reads the keys and the size of the clips, and opens the output apart: the screen does not wait for the devices.
     pub(crate) fn start(self: &Rc<Self>) {
         self.app.vj_lock_set(false);
         self.opened();
-        let project = self.state.borrow().document.project().clone();
-        let feed = Arc::clone(&self.feed);
         self.background(
-            move |app| {
+            |app| {
                 let keys = app
                     .preferences_get()
                     .map(|prefs| {
@@ -1017,10 +1017,9 @@ impl VjEditor {
                     log::warn!("the presets were not read: {err}");
                     Vec::new()
                 });
-                let opened = open_output(app, &project, &feed);
-                (keys, layout, templates, presets, opened)
+                (keys, layout, templates, presets)
             },
-            |editor, (keys, layout, templates, presets, opened)| {
+            |editor, (keys, layout, templates, presets)| {
                 editor.presets.borrow_mut().list = presets;
                 editor.library.borrow_mut().changed();
                 {
@@ -1028,11 +1027,6 @@ impl VjEditor {
                     state.keys = keys;
                     state.templates = templates;
                     state.menu_state = None;
-                    match opened {
-                        Ok(info) => state.info = Some(info),
-                        // The screen works with no output: the clock is parked and seeking only moves it.
-                        Err(err) => log::warn!("the output did not open: {err}"),
-                    }
                 }
                 if let Some(layout) = layout {
                     editor.data().set_clip_size(match layout.clip_size {
@@ -1046,6 +1040,8 @@ impl VjEditor {
                 editor.refresh();
             },
         );
+        // The screen works with no output: the clock is parked and seeking only moves it.
+        self.routes_changed();
     }
 
     fn accepts_project_input(&self) -> bool {

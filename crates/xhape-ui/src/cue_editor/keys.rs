@@ -356,10 +356,16 @@ impl CueEditor {
                         &["wav", "mp3", "ogg", "aiff", "flac", "m4a"],
                     )
                 };
-                if let Some(paths) = dialog.pick_files() {
-                    let track = self.timeline.borrow().selected_track().map(str::to_owned);
-                    self.import_files(paths, track, self.playhead_offset());
-                }
+                self.background(
+                    |_| dialog.pick_files(),
+                    |editor, paths| {
+                        if let Some(paths) = paths.filter(|_| editor.can_import()) {
+                            let track =
+                                editor.timeline.borrow().selected_track().map(str::to_owned);
+                            editor.import_files(paths, track, editor.playhead_offset());
+                        }
+                    },
+                );
             }
             Run::Preferences => self.with_shell(|shell| shell.preferences(Page::Project)),
             Run::OpenDocs => links::open("docs", ""),

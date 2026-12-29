@@ -42,7 +42,9 @@ impl VjEditor {
         if self.state.borrow().info.is_some() {
             return self.send(Command::Play);
         }
-        // The devices may be back: try to open the output again, then play.
+        // The devices may be back: try to open the output again, then play. One that does not answer takes a while.
+        self.data()
+            .set_message(self.say("transport.opening").into());
         let project = self.state.borrow().document.project().clone();
         let feed = Arc::clone(&self.feed);
         self.background(
@@ -54,7 +56,10 @@ impl VjEditor {
             },
             |editor, opened| {
                 match opened {
-                    Ok(info) => editor.state.borrow_mut().info = Some(info),
+                    Ok(info) => {
+                        editor.state.borrow_mut().info = Some(info);
+                        editor.data().set_message(Default::default());
+                    }
                     Err(err) => {
                         log::warn!("the output did not open: {err}");
                         editor.transport_failed(&err);

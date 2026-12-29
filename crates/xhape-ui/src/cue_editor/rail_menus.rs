@@ -461,10 +461,14 @@ impl CueEditor {
             }
             Action::CopyCurves(id) => {
                 let project = self.state.borrow().document.project().clone();
-                match self.app.timeline_copy_curves(project, id) {
-                    Ok(_) => self.tell("status.curvesCopied"),
-                    Err(err) => self.tell_error(&err.to_string()),
-                }
+                let id = id.clone();
+                self.background(
+                    move |app| app.timeline_copy_curves(project, &id),
+                    |editor, copied| match copied {
+                        Ok(_) => editor.tell("status.curvesCopied"),
+                        Err(err) => editor.tell_error(&err.to_string()),
+                    },
+                );
                 return;
             }
             Action::Normalise => {

@@ -137,6 +137,10 @@ pub struct CueEditor {
     checked: RefCell<Option<Project>>,
     check_ticket: Cell<u32>,
     media_ticket: Cell<u32>,
+    around: RefCell<Around>,
+    /// Counts the times [`CueEditor::look_around`] was asked, so that the last one is not missed.
+    around_ticket: Cell<u32>,
+    looking_around: Cell<bool>,
     /// The entry of the prepared show whose cues the Live screen has.
     shown_entry: RefCell<String>,
     /// The answer to the last request for the cues; an older one is dropped.
@@ -145,6 +149,13 @@ pub struct CueEditor {
     openings: Arc<(AtomicU32, Mutex<()>)>,
     /// The frame the state was last asked for, when no output reports it.
     live_asked: Cell<Option<u64>>,
+}
+
+/// What the panel shows of the computer, as it was last looked at.
+#[derive(Clone, Default, PartialEq)]
+struct Around {
+    ports: Vec<String>,
+    offline: std::collections::HashSet<String>,
 }
 
 /// What the work of the panel is doing now.
@@ -463,6 +474,9 @@ impl CueEditor {
             checked: RefCell::default(),
             check_ticket: Cell::new(0),
             media_ticket: Cell::new(0),
+            around: RefCell::default(),
+            around_ticket: Cell::new(0),
+            looking_around: Cell::new(false),
             shown_entry: RefCell::default(),
             live_ticket: Cell::new(0),
             openings: Arc::default(),
@@ -907,17 +921,10 @@ impl CueEditor {
 
     // ---- Start ----
 
-    /// Reads the keys and the devices, then opens the output.
+    /// Reads the keys, and opens the output apart: the editor does not wait for the devices.
     pub(crate) fn start(self: &Rc<Self>) {
-        let (project, active) = {
-            let state = self.state.borrow();
-            (
-                state.document.project().clone(),
-                state.document.active().to_owned(),
-            )
-        };
-        let (live, feed) = (self.state.borrow().live, Arc::clone(&self.feed));
         self.load_media();
+        self.look_around();
         let watched = Arc::clone(&self.feed);
         self.app.video_output_watch(OUTPUT_WATCH, move |status| {
             on_editor(move |editor| {
@@ -935,33 +942,24 @@ impl CueEditor {
             !watched.gone.load(Ordering::Acquire)
         });
         self.background(
-            move |app| {
+            |app| {
                 let keys = app
                     .preferences_get()
                     .map(|prefs| Keys::new(&prefs.keymap))
                     .unwrap_or_default();
-                let (output, presence) = look_at_devices(app, &project, &active);
-                let locked = app.show_lock_get();
-                let opened = open_output(app, &project, &active, live, &feed, None);
-                (keys, output, presence, locked, opened)
+                (keys, app.show_lock_get())
             },
-            |editor, (keys, output, presence, locked, opened)| {
+            |editor, (keys, locked)| {
                 {
                     let mut state = editor.state.borrow_mut();
                     state.keys = keys;
                     state.menu_state = None;
-                    state.output = output;
-                    state.presence = presence;
                     state.show_locked = locked;
-                    match opened {
-                        Ok(info) => state.info = Some(info),
-                        // The editor works with no output: the playhead is parked and seeking only moves it.
-                        Err(err) => log::warn!("the output did not open: {err}"),
-                    }
                 }
                 editor.refresh();
             },
         );
+        self.reopen_output();
     }
 
     /// Opens the output again for the document, after the view or the document changed.
@@ -1012,6 +1010,7 @@ impl CueEditor {
                             // The playhead was moved while the output opened.
                             state.parked.take()
                         }
+                        // The editor works with no output: the playhead is parked and seeking only moves it.
                         Err(err) => {
                             log::warn!("the output did not open: {err}");
                             None

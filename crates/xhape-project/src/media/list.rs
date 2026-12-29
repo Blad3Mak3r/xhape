@@ -1,6 +1,6 @@
 //! Listing a project's media and finding what is offline.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::{Component, Path};
 
 use super::*;
@@ -8,6 +8,11 @@ use crate::model::{Project, TrackKind};
 
 /// Every media file of the project, the offline ones first and then by name. It looks at the files: see [`is_file`].
 pub fn list(project: &Project) -> MediaList {
+    list_known(project, &offline_ids(project).into_iter().collect())
+}
+
+/// [`list`] with the ids of what was offline when it was looked at last, for a thread that may not wait for a drive.
+pub fn list_known(project: &Project, offline: &HashSet<String>) -> MediaList {
     let mut counts: HashMap<&str, u32> = HashMap::new();
     for track in project.timelines.iter().flat_map(|t| &t.tracks) {
         match &track.kind {
@@ -42,7 +47,7 @@ pub fn list(project: &Project) -> MediaList {
             vector: e.vector(),
             state: match e.link {
                 None => MediaState::Embedded,
-                Some(_) if e.offline() => MediaState::Offline,
+                Some(_) if offline.contains(e.id) => MediaState::Offline,
                 Some(_) => MediaState::Online,
             },
             path: e.link.map(|link| link.path.clone()),

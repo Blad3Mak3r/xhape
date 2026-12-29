@@ -834,7 +834,7 @@ pub enum Request {
         track: String,
         output: AudioAssignment,
     },
-    /// An edit of a video clip that does not read the video: where it starts, how it fits.
+    /// An edit of a video clip that has no request of its own: where it starts, how it fits.
     VideoClip {
         id: String,
         op: VideoClipOp,
@@ -922,6 +922,25 @@ impl Request {
                     ..
                 }
                 | Self::Item(ItemOp::MoveItem { .. } | ItemOp::DuplicateClip { .. })
+        )
+    }
+
+    /// Whether it needs the length of songs or videos, which can mean decoding one: it is then for a thread that may wait.
+    pub fn reads_media(&self) -> bool {
+        matches!(
+            self,
+            Self::Trim { .. }
+                | Self::Stretch { .. }
+                | Self::Speed { .. }
+                | Self::Fade { .. }
+                | Self::Split { .. }
+                | Self::VideoClip { .. }
+                | Self::PasteCurves { .. }
+                | Self::Normalise { .. }
+                | Self::Remove {
+                    ripple: Ripple::Track | Ripple::All,
+                    ..
+                }
         )
     }
 
