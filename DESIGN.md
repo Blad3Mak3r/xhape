@@ -14,7 +14,7 @@ colors:
   ghost: "oklch(0.235 0.03 205)"
   ink: "oklch(0.93 0.012 85)"
   ink-dim: "oklch(0.76 0.016 85)"
-  ink-faint: "oklch(0.6 0.016 85)"
+  ink-faint: "oklch(0.7 0.016 85)"
   phosphor: "oklch(0.87 0.17 128)"
   phosphor-dim: "oklch(0.6 0.12 128)"
   amber: "oklch(0.82 0.15 78)"
@@ -167,7 +167,7 @@ A restrained, near-monochrome faceplate with three signal hues used sparingly an
 ### Neutral
 - **Faceplate** (`panel`), **Faceplate Raised** (`panel-hi`: keys, buttons, hover chrome), **Faceplate Recessed** (`panel-lo`: menubar, statusbar, pressed keys, ruler row), **Rule** and **Rule Strong** (`rule`, `rule-strong`: 1px and 2px dividers, control borders), **Lamp Off** (`lamp-off`).
 - **Screen** (`screen`), **Graticule Minor/Major** (`graticule-minor`, `graticule-major`), **Ghost** (`ghost`: unlit dot-matrix pixels).
-- **Ink** (`ink`, warm off-white), **Ink Dim** (`ink-dim`: legends, secondary text), **Ink Faint** (`ink-faint`: hints, hover line).
+- **Ink** (`ink`, warm off-white), **Ink Dim** (`ink-dim`: legends, secondary text), **Ink Faint** (`ink-faint`: hints, hover line). Ink Faint is small text, so it keeps 4.5:1 on every ground at rest; a test checks it.
 
 ### Named Rules
 **The Live-Only Vermilion Rule.** Vermilion appears only when something is live or faulted. The playhead is ink while stopped and turns vermilion only while playing.
