@@ -16,8 +16,8 @@ use xhape_project::keymap::{self, Overrides};
 use xhape_project::{AudioOutput, LtcOutput, MtcOutput, OutputConfig};
 use xhape_ui::editor::{self, Keys, LampInput, MenuState, Presence, Presences};
 use xhape_ui::{
-    AboutState, EditorWindow, LauncherWindow, RecentRow, RecoveryRow, StartupRow, StartupState,
-    TemplateRow, UpdateStep, UpdateView, WelcomeWindow, Words, language,
+    AboutState, CrashKind, EditorWindow, LauncherWindow, RecentRow, RecoveryRow, StartupRow,
+    StartupState, TemplateRow, UpdateStep, UpdateView, WelcomeWindow, Words, language,
 };
 
 thread_local! {
@@ -194,6 +194,17 @@ fn the_windows_of_u5_should_draw() {
     welcome.set_asking_delete_path("".into());
     welcome.set_filter(2);
     shoot(&welcome, 1100, 860, "u5-welcome-vj-filter.png");
+
+    let crashed = WelcomeWindow::new().unwrap();
+    crashed.set_recents(recents());
+    crashed.set_crash_kind(CrashKind::Ffmpeg);
+    crashed.set_crash_part("avcodec-62.dll".into());
+    crashed.set_report_path("/home/ana/xhape-diagnostics.zip".into());
+    let told = shoot(&crashed, 760, 520, "u5-welcome-crash.png");
+    assert!(differ(&compact, &told), "a crash is told");
+    language::select(Some(Locale::Es));
+    shoot(&crashed, 640, 420, "u5-welcome-crash-es-narrow.png");
+    language::select(None);
 
     let empty = WelcomeWindow::new().unwrap();
     shoot(&empty, 1100, 860, "u5-welcome-empty.png");

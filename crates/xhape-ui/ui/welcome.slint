@@ -31,6 +31,9 @@ export struct RecoveryRow {
     readable: bool,
 }
 
+// What failed in the last session, when it was interrupted.
+export enum CrashKind { none, driver, ffmpeg, xhape, unknown }
+
 export struct TemplateRow {
     id: string,
     name: string,
@@ -330,6 +333,49 @@ component RecoveryItem inherits Rectangle {
     }
 }
 
+// The last session was interrupted: what failed, and how to tell of it.
+component CrashNotice inherits VerticalLayout {
+    in property <CrashKind> kind;
+    in property <string> part;
+    in property <string> saved;
+    in property <bool> failed;
+    in property <bool> enabled: true;
+    callback save();
+    callback report();
+    callback dismiss();
+    spacing: 10px;
+    accessible-role: groupbox;
+    accessible-label: @tr("crash.title" => "Xhape closed unexpectedly");
+    Legend { text: @tr("crash.title" => "Xhape closed unexpectedly").to-uppercase(); }
+    Text {
+        text: root.kind == CrashKind.driver ? @tr("crash.driver" => "The graphics driver failed ({0}). Updating the driver of the graphics card may solve it.", root.part)
+            : root.kind == CrashKind.ffmpeg ? @tr("crash.ffmpeg" => "The video decoder failed ({0}). One of the videos of the show may be damaged.", root.part)
+            : root.kind == CrashKind.xhape ? @tr("crash.xhape" => "Something failed inside Xhape.")
+            : @tr("crash.unknown" => "The last session did not end as it should, and there is no record of why. The computer may have been turned off with Xhape open.");
+        color: Theme.ink;
+        wrap: word-wrap;
+    }
+    Text {
+        text: @tr("crash.note" => "To report it, save the report and attach it to the form on GitHub. What you send there is public, and the report has the names and folders of your files.");
+        color: Theme.ink-dim;
+        font-size: Theme.text-status;
+        wrap: word-wrap;
+    }
+    if root.saved != "" || root.failed: Text {
+        text: root.failed ? @tr("crash.notSaved" => "The report could not be saved. Try another folder.") : @tr("crash.saved" => "Report saved: {0}", root.saved);
+        color: Theme.ink;
+        font-size: Theme.text-status;
+        wrap: word-wrap;
+    }
+    HorizontalLayout {
+        spacing: Theme.space-sm;
+        alignment: start;
+        Button { text: @tr("crash.save" => "Save report…"); enabled: root.enabled; clicked => { root.save(); } }
+        Button { text: @tr("crash.report" => "Report on GitHub"); enabled: root.enabled; clicked => { root.report(); } }
+        Button { text: @tr("crash.dismiss" => "Dismiss"); enabled: root.enabled; clicked => { root.dismiss(); } }
+    }
+}
+
 // The legend of a section, with what goes at its far end.
 component Head inherits HorizontalLayout {
     in property <string> text;
@@ -351,6 +397,12 @@ export component WelcomeWindow inherits BaseWindow {
     in property <[RecentRow]> recents;
     in property <[RecoveryRow]> recoveries;
     in property <[TemplateRow]> templates;
+    // What failed in the last session; none when it closed as it should.
+    in-out property <CrashKind> crash-kind: CrashKind.none;
+    in property <string> crash-part;
+    // Where the report was saved, or whether it could not be.
+    in property <string> report-path;
+    in property <bool> report-failed;
     // The file the system asked Xhape to open, when recovery copies came first.
     in property <string> pending-name;
     // One action runs at a time: a second window would fail on its label.
@@ -362,6 +414,9 @@ export component WelcomeWindow inherits BaseWindow {
     in-out property <string> asking-delete-name;
     in-out property <string> asking-discard-id;
     in-out property <string> asking-discard-name;
+    callback save-report();
+    callback report-crash();
+    callback dismiss-crash();
     callback open-picker();
     callback open-converter();
     callback open-show(string);
@@ -408,6 +463,19 @@ export component WelcomeWindow inherits BaseWindow {
                     padding: 24px;
                     spacing: 22px;
                     alignment: start;
+                    if root.crash-kind != CrashKind.none: CrashNotice {
+                        kind: root.crash-kind;
+                        part: root.crash-part;
+                        saved: root.report-path;
+                        failed: root.report-failed;
+                        enabled: !root.busy;
+                        save => { root.save-report(); }
+                        report => { root.report-crash(); }
+                        dismiss => {
+                            root.crash-kind = CrashKind.none;
+                            root.dismiss-crash();
+                        }
+                    }
                     if root.recoveries.length > 0: VerticalLayout {
                         spacing: 10px;
                         accessible-role: groupbox;

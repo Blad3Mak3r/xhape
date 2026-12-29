@@ -125,6 +125,27 @@ To record a baseline: build in release (`cargo build --release -p xhape-ui --bin
 for 60 s with the outputs and monitors you want to measure, then export the diagnostics zip from Help > Export
 diagnostics... and keep the `VJ output` lines (about six per window) with the GPU and OS named in `report.txt`.
 
+## Interrupted sessions
+
+`crates/xhape-app/src/diagnostics/crash.rs`. Each session keeps a file of its own, `session-<pid>-<time>.txt`, locked in the
+log folder, and deletes it on the way out. One that is there at the next start and is not locked is of a session that was
+interrupted: the welcome window says so, with what failed, and offers to save the diagnostics zip and to open the form of
+`.github/ISSUE_TEMPLATE/problem.yml` with the version, the system and the cause filled in. It is told once,
+instead of opening the last show by itself, and the log keeps what the file had.
+
+What the file has after its first line tells the cause:
+
+| Text | Means |
+| --- | --- |
+| `panicked at FILE:LINE...` | A panic of the UI thread. |
+| `fault CODE` and lines `at LIBRARY+OFFSET` | A crash in native code: the signal (Linux) or exception (Windows), and the libraries of the stack from the fault down, by file name only. The first one of FFmpeg or of a graphics driver is blamed; with neither, Xhape is. |
+| nothing | The process was killed, the computer was turned off with Xhape open, or Windows ended it without calling the handler. |
+
+The handler (the `crash-handler` crate) runs inside the process that failed, so it only walks the stack and writes to the
+open file. Windows ends some processes without calling it: a stack buffer check that fails, or a library that aborts through
+a C runtime other than Xhape's. Those are noticed, but with no cause. The library blamed is a clue, not a proof: memory
+damaged by one can fail in another.
+
 ## Help menu
 
 | Item | Command | Does |
