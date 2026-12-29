@@ -64,6 +64,7 @@ fn end_with_the_ui_thread() {
     std::panic::set_hook(Box::new(move |info| {
         logged(info);
         if std::thread::current().id() == ui {
+            xhape_app::diagnostics::crash::note_panic(info);
             std::process::abort();
         }
     }));

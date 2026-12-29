@@ -34,13 +34,19 @@ base64 = "0.23"
 png = "0.18"
 zip = { version = "9.3.0", default-features = false, features = ["deflate"] }
 thiserror = "2.0.21"
+# Tells of a crash inside FFmpeg or a graphics driver (`diagnostics/crash.rs`).
+crash-handler = "0.8"
 chrono = { version = "0.4.45", default-features = false, features = ["clock"] }
 
 # `zbus` asks the desktop to keep the display on while there is video output (`keyring` already brings it in);
-# `libc` bounds the heaps of the allocator.
+# `libc` bounds the heaps of the allocator and walks the stack of a crash.
 [target.'cfg(target_os = "linux")'.dependencies]
 libc = "0.2"
 zbus = "5.19"
 
 [target.'cfg(windows)'.dependencies]
-windows-sys = { version = "0.61", features = ["Win32_System_Power"] }
+windows-sys = { version = "0.61", features = ["Win32_System_Diagnostics_Debug", "Win32_System_Kernel", "Win32_System_LibraryLoader", "Win32_System_Power"] }
+
+[dev-dependencies]
+# Crashes inside FFmpeg on purpose.
+ffmpeg-next = { version = "9.1.0", default-features = false }

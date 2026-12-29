@@ -153,7 +153,7 @@ pub fn init(dir: &Path) -> io::Result<()> {
     Ok(())
 }
 
-fn now_millis() -> u64 {
+pub(super) fn now_millis() -> u64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_or(0, |since| since.as_millis() as u64)
