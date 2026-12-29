@@ -6,7 +6,7 @@ use xhape_project::vj_effects::{Effect, EffectKind};
 
 use crate::effects::light;
 use crate::graph::{PRELUDE, SIGNAL_VALUES};
-use crate::graph_passes::{FILTERS, Plan, Read, Step, Target};
+use crate::graph_passes::{FILTERS, Plan, Read, Shape, Step, Target};
 
 const SHADER: &str = include_str!("silhouette.wgsl");
 
@@ -100,7 +100,7 @@ impl Kind {
                         true,
                     ),
                 ],
-                textures: vec![true, true],
+                textures: vec![Shape::MIPS; 2],
                 histories: 0,
                 media: Vec::new(),
             },
@@ -123,7 +123,7 @@ impl Kind {
                         true,
                     ),
                 ],
-                textures: vec![false],
+                textures: vec![Shape::default()],
                 histories: 1,
                 media: Vec::new(),
             },

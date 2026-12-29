@@ -12,7 +12,9 @@
 //! groups and history of one clip or effect, and [`Program::draw`] records a frame.
 //!
 //! The pictures between passes are premultiplied light in the composition's format and the size
-//! of the output; only the last pass makes the straight colour the compositor reads. A blur
+//! of the output, but for the picture of a media node that rains or is extruded, which is no larger than the media;
+//! only the last pass, the last filter's own when it can be, makes the straight colour the
+//! compositor reads. A blur
 //! reads a texture with mip levels (built by [`Step::Mips`]), so even a wide one is a few
 //! prefiltered taps. Feedback and trails keep their last picture in a texture of their own,
 //! copied from the pass that made it; it is cleared when the clip starts again (its time runs
@@ -104,11 +106,43 @@ pub(crate) enum Step {
     Keep { from: usize, history: usize },
 }
 
+/// What a texture of the passes is like.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct Shape {
+    pub mips: bool,
+    /// The media node, by its place in [`Plan::media`], whose picture is all it holds: it is then no larger than that
+    /// picture needs, as making it the size of the output would add no detail.
+    pub media: Option<usize>,
+}
+
+impl Shape {
+    pub const MIPS: Self = Self {
+        mips: true,
+        media: None,
+    };
+
+    /// How large it is in an output of `size`. It keeps the shape of the output, where the picture is fitted.
+    pub fn size(self, size: (u32, u32), names: &[String], media: &[GraphMedia<'_>]) -> (u32, u32) {
+        let Some(name) = self.media.and_then(|at| names.get(at)) else {
+            return size;
+        };
+        // Nothing is read from it until there is a picture.
+        let Some(picture) = media.iter().find(|media| media.node == name) else {
+            return (1, 1);
+        };
+        let [across, down] = [(size.0, picture.width), (size.1, picture.height)]
+            .map(|(output, picture)| f64::from(picture.max(1)) / f64::from(output.max(1)));
+        let share = across.max(down).min(1.0);
+        let side = |side: u32| ((f64::from(side) * share).ceil() as u32).max(1);
+        (side(size.0), side(size.1))
+    }
+}
+
 #[derive(Debug)]
 pub(crate) struct Plan {
     pub steps: Vec<Step>,
-    /// The textures the steps use, each with whether it has mip levels.
-    pub textures: Vec<bool>,
+    /// The textures the steps use.
+    pub textures: Vec<Shape>,
     pub histories: usize,
     /// The id of each media node whose picture the passes read.
     pub media: Vec<String>,
@@ -128,14 +162,15 @@ struct Builder<'a> {
     order: Vec<&'a Node>,
     edges: BTreeMap<(&'a str, &'a str), &'a str>,
     steps: Vec<Step>,
-    /// Whether each texture has mip levels.
-    mips: Vec<bool>,
+    shapes: Vec<Shape>,
     mipped: BTreeSet<usize>,
     /// The texture holding the picture of each filter drawn so far.
     ready: BTreeMap<&'a str, usize>,
     histories: usize,
     /// The place in [`Plan::media`] of each media node.
     media: BTreeMap<&'a str, usize>,
+    /// The last filter drew the picture the graph makes.
+    drawn: bool,
 }
 
 /// Whether the part of `patch` that makes its picture needs passes: it has a filter or a media node.
@@ -159,11 +194,12 @@ pub(crate) fn compile(patch: &Patch, role: Role) -> Result<Plan> {
             .map(|e| ((e.to.as_str(), e.input.as_str()), e.from.as_str()))
             .collect(),
         steps: Vec::new(),
-        mips: Vec::new(),
+        shapes: Vec::new(),
         mipped: BTreeSet::new(),
         ready: BTreeMap::new(),
         histories: 0,
         media: BTreeMap::new(),
+        drawn: false,
     };
     for node in builder.order.clone() {
         if node.kind.is_media() {
@@ -175,8 +211,10 @@ pub(crate) fn compile(patch: &Patch, role: Role) -> Result<Plan> {
         }
     }
     let output = patch.output.as_str();
-    builder.pass(&[output], None, output, Ending::Picture, Target::Output)?;
-    let textures = allocate(&mut builder.steps, &builder.mips);
+    if !builder.drawn {
+        builder.pass(&[output], None, output, Ending::Picture, Target::Output)?;
+    }
+    let textures = allocate(&mut builder.steps, &builder.shapes);
     let mut media = vec![String::new(); builder.media.len()];
     for (id, at) in &builder.media {
         media[*at] = (*id).to_owned();
@@ -190,13 +228,13 @@ pub(crate) fn compile(patch: &Patch, role: Role) -> Result<Plan> {
 }
 
 impl<'a> Builder<'a> {
-    fn texture(&mut self, mips: bool) -> usize {
-        self.mips.push(mips);
-        self.mips.len() - 1
+    fn texture(&mut self, shape: Shape) -> usize {
+        self.shapes.push(shape);
+        self.shapes.len() - 1
     }
 
     fn mip(&mut self, texture: usize) {
-        self.mips[texture] = true;
+        self.shapes[texture].mips = true;
         if self.mipped.insert(texture) {
             self.steps.push(Step::Mips(texture));
         }
@@ -237,7 +275,13 @@ impl<'a> Builder<'a> {
         let image = if let Some(&texture) = self.ready.get(source) {
             texture
         } else {
-            let texture = self.texture(false);
+            let texture = self.texture(Shape {
+                // The other filters look at the pixels of the output around each one.
+                media: matches!(node.kind, NodeKind::Rain | NodeKind::Extrude)
+                    .then(|| self.media.get(source).copied())
+                    .flatten(),
+                ..Shape::default()
+            });
             self.pass(
                 &[source],
                 None,
@@ -256,32 +300,42 @@ impl<'a> Builder<'a> {
             .filter_map(|port| self.edges.get(&(node.id.as_str(), port.name)).copied())
             .collect();
         let id = node.id.as_str();
-        let out = self.texture(false);
-        let draw = |this: &mut Self, step, reads, to| {
-            this.pass(&numbers, Some((node, step, reads)), id, Ending::Light, to)
+        let keeps = matches!(node.kind, NodeKind::Feedback | NodeKind::Trails);
+        // The last filter needs no texture of its own, but for one that is kept for the next frame.
+        self.drawn = id == self.patch.output && !keeps;
+        let (out, to, ending) = if self.drawn {
+            (None, Target::Output, Ending::Picture)
+        } else {
+            let out = self.texture(Shape::default());
+            (Some(out), Target::Texture(out), Ending::Light)
+        };
+        let draw = |this: &mut Self, step, reads, to, ending| {
+            this.pass(&numbers, Some((node, step, reads)), id, ending, to)
         };
         match node.kind {
             NodeKind::Blur | NodeKind::Rain | NodeKind::Extrude => {
                 self.mip(image);
-                draw(self, 0, vec![Read::Texture(image)], Target::Texture(out))?;
+                draw(self, 0, vec![Read::Texture(image)], to, ending)?;
             }
             NodeKind::Bloom => {
-                let bright = self.texture(true);
-                draw(self, 0, vec![Read::Texture(image)], Target::Texture(bright))?;
+                let bright = self.texture(Shape::MIPS);
+                let reads = vec![Read::Texture(image)];
+                draw(self, 0, reads, Target::Texture(bright), Ending::Light)?;
                 self.mip(bright);
                 let reads = vec![Read::Texture(image), Read::Texture(bright)];
-                draw(self, 1, reads, Target::Texture(out))?;
+                draw(self, 1, reads, to, ending)?;
             }
             NodeKind::Feedback | NodeKind::Trails => {
                 let history = self.histories;
                 self.histories += 1;
                 let reads = vec![Read::Texture(image), Read::History(history)];
-                draw(self, 0, reads, Target::Texture(out))?;
-                self.steps.push(Step::Keep { from: out, history });
+                draw(self, 0, reads, to, ending)?;
+                self.steps
+                    .extend(out.map(|from| Step::Keep { from, history }));
             }
-            _ => draw(self, 0, vec![Read::Texture(image)], Target::Texture(out))?,
+            _ => draw(self, 0, vec![Read::Texture(image)], to, ending)?,
         }
-        self.ready.insert(id, out);
+        self.ready.extend(out.map(|out| (id, out)));
         Ok(())
     }
 
@@ -454,10 +508,9 @@ pub(crate) fn filter_body(
 }
 
 /// Gives each texture of `steps` a place among as few as possible: one is free for another once
-/// its last step has run, and a pass never writes where it reads. Returns whether each place has
-/// mip levels.
-fn allocate(steps: &mut [Step], mips: &[bool]) -> Vec<bool> {
-    let mut last = vec![0; mips.len()];
+/// its last step has run, and a pass never writes where it reads. Returns the shape of each place.
+fn allocate(steps: &mut [Step], shapes: &[Shape]) -> Vec<Shape> {
+    let mut last = vec![0; shapes.len()];
     for (at, step) in steps.iter().enumerate() {
         match step {
             Step::Draw { reads, to, .. } => {
@@ -474,9 +527,9 @@ fn allocate(steps: &mut [Step], mips: &[bool]) -> Vec<bool> {
             Step::Keep { from, .. } => last[*from] = at,
         }
     }
-    let mut place = vec![usize::MAX; mips.len()];
-    // Each place: whether it has mip levels, and whether it is free.
-    let mut places: Vec<(bool, bool)> = Vec::new();
+    let mut place = vec![usize::MAX; shapes.len()];
+    // Each place: its shape, and whether it is free.
+    let mut places: Vec<(Shape, bool)> = Vec::new();
     for (at, step) in steps.iter_mut().enumerate() {
         if let Step::Draw {
             to: Target::Texture(texture),
@@ -485,9 +538,9 @@ fn allocate(steps: &mut [Step], mips: &[bool]) -> Vec<bool> {
         {
             let free = places
                 .iter()
-                .position(|&(has_mips, free)| free && has_mips == mips[*texture]);
+                .position(|&(shape, free)| free && shape == shapes[*texture]);
             let found = free.unwrap_or_else(|| {
-                places.push((mips[*texture], true));
+                places.push((shapes[*texture], true));
                 places.len() - 1
             });
             places[found].1 = false;
@@ -513,7 +566,7 @@ fn allocate(steps: &mut [Step], mips: &[bool]) -> Vec<bool> {
             }
         }
     }
-    places.into_iter().map(|(has_mips, _)| has_mips).collect()
+    places.into_iter().map(|(shape, _)| shape).collect()
 }
 
 /// Checks the shaders of the passes of a graph with filters.
@@ -628,6 +681,11 @@ impl Program {
     }
 }
 
+/// The levels of a picture of `size` with mips.
+fn levels(size: (u32, u32)) -> u32 {
+    size.0.min(size.1).max(1).ilog2().min(MAX_MIPS) + 1
+}
+
 /// A picture between passes.
 struct Picture {
     texture: wgpu::Texture,
@@ -693,8 +751,8 @@ pub(crate) struct State {
     media: Vec<Option<MediaTexture>>,
     /// A transparent texel, what a media node without a picture reads.
     blank: wgpu::TextureView,
-    /// The levels of a picture with mips, 1 for one without.
-    levels: u32,
+    /// The size of each of `pictures`.
+    sizes: Vec<(u32, u32)>,
 }
 
 /// What is drawn in a frame.
@@ -716,11 +774,11 @@ impl State {
         (device, queue): (&wgpu::Device, &wgpu::Queue),
         program: &Program,
         size: (u32, u32),
+        media: &[GraphMedia<'_>],
         clip: u64,
     ) -> Self {
-        let levels = size.0.min(size.1).max(1).ilog2().min(MAX_MIPS) + 1;
-        let picture = |mips: bool, usage: wgpu::TextureUsages| {
-            let count = if mips { levels } else { 1 };
+        let picture = |mips: bool, size: (u32, u32), usage: wgpu::TextureUsages| {
+            let count = if mips { levels(size) } else { 1 };
             let texture = device.create_texture(&wgpu::TextureDescriptor {
                 label: Some("graph pass"),
                 size: wgpu::Extent3d {
@@ -753,6 +811,15 @@ impl State {
                 levels,
             }
         };
+        let Plan {
+            textures,
+            media: names,
+            ..
+        } = &program.plan;
+        let sizes: Vec<_> = textures
+            .iter()
+            .map(|shape| shape.size(size, names, media))
+            .collect();
         let mut state = Self {
             device: device.clone(),
             queue: queue.clone(),
@@ -766,14 +833,13 @@ impl State {
                 usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
                 mapped_at_creation: false,
             }),
-            pictures: program
-                .plan
-                .textures
+            pictures: textures
                 .iter()
-                .map(|&mips| picture(mips, wgpu::TextureUsages::COPY_SRC))
+                .zip(&sizes)
+                .map(|(shape, size)| picture(shape.mips, *size, wgpu::TextureUsages::COPY_SRC))
                 .collect(),
             histories: (0..program.plan.histories)
-                .map(|_| picture(false, wgpu::TextureUsages::COPY_DST))
+                .map(|_| picture(false, size, wgpu::TextureUsages::COPY_DST))
                 .collect(),
             prepared: Vec::new(),
             media: program.plan.media.iter().map(|_| None).collect(),
@@ -789,7 +855,7 @@ impl State {
                     view_formats: &[],
                 })
                 .create_view(&Default::default()),
-            levels,
+            sizes,
         };
         state.prepared = program
             .plan
@@ -809,8 +875,9 @@ impl State {
                 Step::Mips(texture) => Prepared::Mips(
                     state.pictures[*texture]
                         .levels
+                        .split_last()
+                        .map_or(&[][..], |(_, above)| above)
                         .iter()
-                        .take(state.levels as usize - 1)
                         .map(|level| {
                             let down = program.down.as_ref().expect("a pipeline for the mips");
                             device.create_bind_group(&wgpu::BindGroupDescriptor {
@@ -830,9 +897,20 @@ impl State {
         state
     }
 
-    /// Whether this state was made for `program` at `size`.
-    pub fn fits(&self, program: &Program, size: (u32, u32)) -> bool {
-        self.program == program.id && self.size == size
+    /// Whether this state was made for `program` at `size`, with pictures of the sizes of `media`. One that is
+    /// missing for a while does not count.
+    pub fn fits(&self, program: &Program, size: (u32, u32), media: &[GraphMedia<'_>]) -> bool {
+        let Plan {
+            textures,
+            media: names,
+            ..
+        } = &program.plan;
+        self.program == program.id
+            && self.size == size
+            && textures.iter().zip(&self.sizes).all(|(shape, kept)| {
+                let wanted = shape.size(size, names, media);
+                wanted == *kept || wanted == (1, 1)
+            })
     }
 
     /// The bind group of the pass of step `at`, reading `input` when it has one.
@@ -1033,7 +1111,7 @@ impl State {
             width / height,
             1.0 / height,
             height,
-            (self.levels - 1) as f32,
+            (levels(size) - 1) as f32,
             dt,
         ]);
         self.fill_media(&program.plan.media, media, upload, encoder);
