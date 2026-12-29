@@ -401,7 +401,7 @@ const EXTRUDE_BEVEL = 0.012;
 // As RAIN_STEPS, for a piece that may be as wide as the output.
 const EXTRUDE_STEPS = 320u;
 // How far around a point the piece looks for where its outline goes, in pixels of the output, and in how many places.
-const EXTRUDE_REACH = 5.0;
+const EXTRUDE_REACH = 2.5;
 const EXTRUDE_AROUND = 12u;
 // Where the two lamps of Extrude are: to the right, a little above and in front; the other one is its reflection.
 const EXTRUDE_LAMP = vec3f(0.864, -0.21, -0.457);
@@ -461,7 +461,8 @@ fn extrude_image(tex: texture_2d<f32>, uv: vec2f, phase: f32, size: f32, turns: 
     }
     // Where the walk stopped just short of the picture, the rim is as solid as beside it.
     let solid = view.rim * min(2.0, 1.0 / max(view.rim.a, 0.0001));
-    let slope = outline_slope(tex, sheet, view.rim_at, pixels, EXTRUDE_REACH, EXTRUDE_AROUND, lod + 1.0);
+    // What is seen of a rim looks to the eye, which tells the two sides of a thin line apart.
+    let slope = outline_slope(tex, sheet, view.rim_at, pixels, EXTRUDE_REACH, EXTRUDE_AROUND, lod + 0.5) + 0.15 * normalize((look * pose.stand).xy + 0.00001);
     let rim = extrude_lit(vec4f(solid.rgb * RAIN_RIM, solid.a), rim_normal(pose.stand, slope), look, own, 1.6 * left, 1.6 * right);
     return face + rim * (1.0 - face.a);
 }
