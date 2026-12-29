@@ -21,7 +21,7 @@ Code: `crates/xhape-app/src/diagnostics/` (the log, the report and the zip). A b
 
 ## What is logged
 
-App start (version, OS, architecture); a panic (message and place); project new / open / import audio / save / delete;
+App start (version, OS, architecture); a panic (message and place: one of the UI thread ends the app, one of another thread ends only what that thread did); project new / open / import audio / save / delete;
 every error a project command returns; output start with the resolved devices as JSON (`OutputInfo` without the
 warnings) and each warning; output stop; transport state changes with the frame; an audio or LTC device lost; a device
 that renders faster than real time; the show ending; and fault counts.
