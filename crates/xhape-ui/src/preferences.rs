@@ -691,6 +691,9 @@ impl Data {
                 if c.midi.enabled {
                     rows.push(toggle("feedback", t("feedback"), c.midi.feedback));
                 }
+                let mut own = toggle("virtual-port", t("virtualPort"), c.virtual_port);
+                own.detail = t("virtualPortHelp");
+                rows.push(own);
                 let actions = || {
                     bindings::ACTIONS
                         .iter()
@@ -1337,7 +1340,8 @@ impl Data {
                     index,
                 }
             }
-            "midi" | "feedback" | "osc" | "oscnet" | "tcp" | "port" | "artnet" | "universe" => {
+            "midi" | "feedback" | "virtual-port" | "osc" | "oscnet" | "tcp" | "port" | "artnet"
+            | "universe" => {
                 let mut c = self.control.clone();
                 match id {
                     "midi" => {
@@ -1347,6 +1351,7 @@ impl Data {
                         c.midi.port_name = port.map(|p| p.1);
                     }
                     "feedback" => c.midi.feedback = on,
+                    "virtual-port" => c.virtual_port = on,
                     "osc" => c.osc.enabled = on,
                     "oscnet" => c.osc.set_from_network(on),
                     "tcp" => c.osc.tcp_enabled = on,

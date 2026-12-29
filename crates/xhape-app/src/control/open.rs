@@ -40,6 +40,9 @@ impl Control {
     /// inputs are closed first, so that the same UDP port can be bound again.
     pub(super) fn apply(&self, app: &Arc<App>, prefs: ControlPrefs) {
         let prefs = normalize(prefs);
+        if prefs.virtual_port && !self.virtual_port.swap(true, Ordering::Relaxed) {
+            open_virtual_port();
+        }
         if let Err(err) = save_json(&app.control_file(), &prefs) {
             log::warn!("the remote control preferences were not saved: {err}");
         }
@@ -54,6 +57,28 @@ impl Control {
             osc,
             artnet,
         };
+    }
+}
+
+/// Opens Xhape's own MIDI port on a thread that nothing waits for: the MIDI service of Windows can take a minute to
+/// start, or not answer at all.
+fn open_virtual_port() {
+    let opened = thread::Builder::new()
+        .name("xhape-virtual-port".into())
+        .spawn(|| match virtual_port::open() {
+            Ok(()) => log::info!(
+                "the MIDI port \"{}\" is open{}",
+                virtual_port::NAME,
+                if virtual_port::uses_preview() {
+                    ", through the preview of Windows MIDI Services"
+                } else {
+                    ""
+                }
+            ),
+            Err(err) => log::info!("no virtual MIDI port: {err}"),
+        });
+    if let Err(err) = opened {
+        log::warn!("no virtual MIDI port: the thread did not start: {err}");
     }
 }
 

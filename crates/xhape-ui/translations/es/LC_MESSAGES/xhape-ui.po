@@ -3439,6 +3439,14 @@ msgctxt "prefs.universe"
 msgid "Universe (blank for all)"
 msgstr "Universo (vacío para todos)"
 
+msgctxt "prefs.virtualPort"
+msgid "Xhape virtual port"
+msgstr "Puerto virtual de Xhape"
+
+msgctxt "prefs.virtualPortHelp"
+msgid "Lets other programs send MIDI to Xhape and receive it. After switching it on, press Refresh devices to see it in the lists. Switched off, it closes with Xhape."
+msgstr "Deja que otros programas envíen MIDI a Xhape y lo reciban. Al activarlo, pulsa Actualizar dispositivos para verlo en las listas. Al desactivarlo, se cierra con Xhape."
+
 msgctxt "prefs.feedback"
 msgid "MIDI feedback"
 msgstr "Retorno MIDI"

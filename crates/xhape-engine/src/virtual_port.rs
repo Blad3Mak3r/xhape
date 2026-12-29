@@ -67,7 +67,7 @@ impl VirtualPort {
 /// Whether the port is there through the preview of Windows MIDI Services that Xhape ships, which people are told.
 pub fn uses_preview() -> bool {
     #[cfg(windows)]
-    return PORT.is_ok() && xhape_midi2::Port::is_preview();
+    return is_ready() && xhape_midi2::Port::is_preview();
     #[cfg(not(windows))]
     false
 }
@@ -76,7 +76,13 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
-/// Creates the port unless it is there already. The error says why there is none.
+/// Whether the port is there by now. It never waits for it: the MIDI service of Windows can take a minute to start, or
+/// not answer at all, and the other inputs must not wait with it.
+pub(crate) fn is_ready() -> bool {
+    LazyLock::get(&PORT).is_some_and(Result::is_ok)
+}
+
+/// Creates the port unless it is there already, which can take long on Windows. The error says why there is none.
 pub fn open() -> Result<(), &'static str> {
     PORT.as_ref().map(|_| ()).map_err(String::as_str)
 }
@@ -142,6 +148,15 @@ mod tests {
         assert_eq!(
             heard_b.try_iter().collect::<Vec<_>>(),
             [[0x90, 60, 100], [0x80, 60, 0]]
+        );
+    }
+
+    #[test]
+    fn listing_the_ports_should_not_wait_for_the_port_to_open() {
+        assert!(crate::devices::with_virtual(std::iter::empty()).is_empty());
+        assert!(
+            LazyLock::get(&PORT).is_none(),
+            "listing must leave opening it to `open`"
         );
     }
 
