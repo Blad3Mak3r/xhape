@@ -492,6 +492,23 @@ fn a_lut_effect_should_keep_its_table_in_the_project_until_nothing_uses_it() {
 }
 
 #[test]
+fn a_graph_that_reads_the_sound_should_have_it_analysed() {
+    let hears = |patch: &str| {
+        let (mut project, mut new_id) = vj_project();
+        let generator = serde_json::json!({ "kind": "graph", "patch": patch });
+        let place = VjOp::PlaceGenerator {
+            generator: serde_json::from_value(generator).unwrap(),
+            layer: "g1".into(),
+            column: "g5".into(),
+        };
+        run(&mut project, place, &mut new_id);
+        project.vj.needs_sound()
+    };
+    assert!(hears("builtin/logo-3d"));
+    assert!(!hears("builtin/logo-rain"));
+}
+
+#[test]
 fn a_neon_outline_should_follow_the_bass_from_the_start_and_after_a_reset() {
     let (mut project, mut new_id) = vj_project();
     let layer = || EffectTarget::Layer("g1".into());

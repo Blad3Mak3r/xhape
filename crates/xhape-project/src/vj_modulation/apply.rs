@@ -6,6 +6,8 @@ use std::collections::BTreeMap;
 use serde::Serialize;
 
 use super::*;
+use crate::generator::Generator;
+use crate::graph::Patch;
 use crate::vj::{MAX_OFFSET, MAX_SCALE, Vj};
 use crate::vj_effects::{Effect, EffectKind, active_effects};
 
@@ -45,14 +47,35 @@ impl Vj {
         self.any_source(|source| matches!(source, Source::Audio { .. }))
     }
 
-    /// Whether anything of the grid follows the sound: a modulation, or a generator that draws it.
+    /// Whether anything of the grid follows the sound: a modulation, a generator that draws it, or a graph
+    /// that reads its levels.
     pub fn needs_sound(&self) -> bool {
+        let graph = |patch: Option<&Patch>| {
+            patch.is_some_and(|patch| patch.nodes.iter().any(|node| node.kind.hears()))
+        };
         self.has_audio_modulation()
             || self
                 .layers
                 .iter()
                 .flat_map(|l| &l.clips)
-                .any(|c| c.generator.as_ref().is_some_and(|g| g.hears()))
+                .filter_map(|c| c.generator.as_ref())
+                .any(|g| match g {
+                    Generator::Graph { patch, .. } => graph(self.graphs.generator(patch)),
+                    _ => g.hears(),
+                })
+            || crate::vj_presets::stacks(self).any(|stack| {
+                active_effects(stack).any(|e| match &e.kind {
+                    EffectKind::Graph { patch, .. } => graph(self.graphs.effect(patch)),
+                    _ => false,
+                })
+            })
+            || self
+                .layers
+                .iter()
+                .map(|l| &l.mixer)
+                .chain(self.groups.iter().map(|g| &g.mixer))
+                .flatten()
+                .any(|mixer| graph(self.graphs.mixer(&mixer.patch)))
     }
 
     /// Whether an effect of the grid follows the silhouette of a picture, which only the GPU draws.
