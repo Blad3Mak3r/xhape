@@ -10,6 +10,7 @@ use std::path::{Path, PathBuf};
 
 use serde::Serialize;
 use uuid::Uuid;
+use xhape_core::patience;
 use xhape_project::graph::{
     CanvasEdit, CanvasEditResult, Library, Macro, Node, NodeKind, Patch, PatchKind, ScopeView,
     Spec, effect_presets, generator_presets, invalid, mixer_presets,
@@ -304,9 +305,12 @@ impl App {
         // nothing, so the clips keep drawing the graph they had.
         if patch.nodes.iter().any(|node| node.kind == NodeKind::Shader) {
             let size = crate::video::output::composition_size(&self.session, &self.video_probes);
-            cost_gate(&patch, size, |patch| {
-                xhape_render::time_generator(patch, PROBE)
-            })?;
+            // A shader that never ends keeps the card, so the time it is given has an end too.
+            let timed = patch.clone();
+            let time = patience::ask("the graphics card", SLOWEST, move || {
+                xhape_render::time_generator(&timed, PROBE)
+            });
+            cost_gate(&patch, size, |_| time.unwrap_or(Some(SLOWEST)))?;
         }
         self.run(|session| {
             self.change(session, project_id, |library| {
@@ -451,6 +455,9 @@ const PROBE: (u32, u32) = (384, 216);
 /// longest the probe itself may take, in milliseconds.
 const MAX_FRAME_MS: f64 = 40.0;
 const MAX_PROBE_MS: f64 = 20.0;
+
+/// How long compiling and timing a graph may take; one that needs more counts as taking all of it.
+const SLOWEST: std::time::Duration = std::time::Duration::from_secs(20);
 
 /// Refuses a graph with a shader too slow to draw at video rate: `time` draws it once at [`PROBE`]
 /// size (`None` without a GPU, which passes), and the time is scaled by the pixels of `size`, the
