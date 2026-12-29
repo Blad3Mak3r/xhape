@@ -147,7 +147,7 @@ struct RainSheet {
 
 // The picture at `st`, 0 to 1 of its own sides, read no nearer to its edge than what a pixel of `lod` takes in.
 fn rain_tap(tex: texture_2d<f32>, sheet: RainSheet, st: vec2f, lod: f32) -> vec4f {
-    let edge = min(0.5 * exp2(ceil(lod)) * sheet.grid / picture_pixels(), vec2f(0.5));
+    let edge = min(0.5 * exp2(ceil(lod)) * sheet.grid / vec2f(textureDimensions(tex)), vec2f(0.5));
     return tap(tex, (sheet.corner + clamp(st, edge, 1.0 - edge)) / sheet.grid, lod);
 }
 
@@ -247,7 +247,7 @@ fn rain_copy(tex: texture_2d<f32>, sheet: RainSheet, q: vec2f, pose: RainPose, p
         let rest = select(0.0, 2.0 * (run - gone) / f32(RAIN_STEPS - i), i >= RAIN_FINE_STEPS);
         let least = max(0.75 / pixels.y, rest);
         if level > lod {
-            gone += max(0.5 * exp2(level) * sheet.grid.y / p.c.y, least);
+            gone += max(0.5 * exp2(level) * sheet.grid.y / f32(textureDimensions(tex).y), least);
             level = min(level + 1.0, highest);
             continue;
         }
@@ -295,8 +295,9 @@ fn rain_lit(c: vec4f, level: f32, shine: f32, light: f32) -> vec4f {
 fn rain_image(tex: texture_2d<f32>, uv: vec2f, phase: f32, size: f32, density: f32, depth: f32, tilt: f32, sway: f32, turns: vec3f, rock: vec2f, thickness: f32, light: f32, pictures: vec2f) -> vec4f {
     let grid = max(round(pictures), vec2f(1.0));
     // A level where a picture is at least four pixels wide and high.
-    let sides = picture_pixels() / grid;
-    let last = clamp(log2(min(sides.x, sides.y)) - 2.0, 0.0, p.c.z);
+    let whole = vec2f(textureDimensions(tex));
+    let sides = whole / grid;
+    let last = clamp(log2(min(sides.x, sides.y)) - 2.0, 0.0, f32(textureNumLevels(tex) - 1u));
     let turn = fract(phase);
     let fallen = phase - RAIN_LOOPS * floor(phase / RAIN_LOOPS);
     let at = vec2f(uv.x * p.b.w, uv.y);
@@ -312,7 +313,7 @@ fn rain_image(tex: texture_2d<f32>, uv: vec2f, phase: f32, size: f32, density: f
         // reaches the cells beside its own.
         let cell = max(drop * vec2f(1.1, 1.2), vec2f(0.5 * length(drop)));
         // The smaller a drop is, the smaller the copy of the picture it is read from.
-        let lod = clamp(-log2(drop.y * grid.y) - 0.5, 0.0, last);
+        let lod = clamp(log2(sides.y / (drop.y * p.c.y)) - 0.5, 0.0, last);
         let seed = f32(layer) * 37.0;
         let x = at.x / cell.x + rain_hash(vec3f(seed, 1.0, 7.0)).x;
         for (var i = -1; i <= 1; i++) {
