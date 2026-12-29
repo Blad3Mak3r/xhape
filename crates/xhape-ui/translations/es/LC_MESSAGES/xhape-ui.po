@@ -9339,6 +9339,10 @@ msgctxt "vj.mixer.circleReveal"
 msgid "Circle Reveal"
 msgstr "Revelado circular"
 
+msgctxt "vj.mixer.brushStrokes"
+msgid "Brush Strokes"
+msgstr "Brochazos"
+
 msgctxt "vj.graphEffect.softGlow"
 msgid "Soft Glow"
 msgstr "Brillo suave"

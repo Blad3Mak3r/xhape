@@ -223,8 +223,8 @@ result is mixed in by `cover`.
 A layer or a group can be mixed with a [mixer graph](vj-graph-editor.md#mix-a-layer-a-group-or-a-transition) instead of a
 blend mode: pick it under **Graph mixers** at the end of the blend menu. The graph then decides how the picture meets what
 is below (its Input A is the light below, its Input B the picture at its opacity), and the layer's blend is kept only for
-when the graph is cleared or gone. The three built-in graphs, `builtin/wipe`, `builtin/noise-dissolve` and
-`builtin/circle-reveal`, are made for transitions; as a layer's mixer they show the layer whole.
+when the graph is cleared or gone. The four built-in graphs, `builtin/wipe`, `builtin/noise-dissolve`,
+`builtin/circle-reveal` and `builtin/brush-strokes`, are made for transitions; as a layer's mixer they show the layer whole.
 
 ## Transitions with a blend mode
 

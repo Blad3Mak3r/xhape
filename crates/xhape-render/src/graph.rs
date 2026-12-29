@@ -1790,7 +1790,6 @@ mod tests {
             return;
         };
         let (fade, _) = mixing(true);
-        let wipe = xhape_project::graph::mixer_presets()[0].clone();
         let values = BTreeMap::new();
         let (red, blue) = ([255, 0, 0, 255], [0, 0, 255, 255]);
         let post = crate::Post::default().with_mixer_clock(
@@ -1835,9 +1834,73 @@ mod tests {
         let from_nothing = draw(&mut screen, 4, &fade, 0.0, false);
         assert_eq!(from_nothing[..3], [0, 0, 0]);
         assert_eq!(draw(&mut screen, 5, &fade, 1.0, false), [0, 0, 255, 255]);
-        // A built-in graph runs on the device as well: the wipe has shown none, then all.
-        assert_eq!(draw(&mut screen, 6, &wipe, 0.0, true), [255, 0, 0, 255]);
-        assert_eq!(draw(&mut screen, 7, &wipe, 1.0, true), [0, 0, 255, 255]);
+        // The built-in graphs run on the device as well: each has shown none, then all.
+        for (tag, preset) in (6..).step_by(2).zip(xhape_project::graph::mixer_presets()) {
+            let start = draw(&mut screen, tag, preset, 0.0, true);
+            assert_eq!(start, [255, 0, 0, 255], "{}", preset.id);
+            let end = draw(&mut screen, tag + 1, preset, 1.0, true);
+            assert_eq!(end, [0, 0, 255, 255], "{}", preset.id);
+        }
+    }
+
+    /// Strokes miss places that one pixel would not show, so every pixel of a frame is checked.
+    #[test]
+    fn gpu_brush_strokes_paint_every_pixel_by_the_end() {
+        use crate::{Group, Item};
+        let Ok(mut screen) = crate::Screen::offscreen() else {
+            return;
+        };
+        let brush = xhape_project::graph::mixer_presets()
+            .iter()
+            .find(|preset| preset.id == "builtin/brush-strokes")
+            .expect("the brush mixer is built in");
+        let (red, blue) = ([255, 0, 0, 255], [0, 0, 255, 255]);
+        let post = crate::Post::default().with_mixer_clock(
+            crate::Time::default(),
+            120.0,
+            Bands::default(),
+        );
+        let extremes: [&[(&str, f32)]; 4] = [
+            &[],
+            &[("mask.a", 2.0), ("mask.d", 1.0)],
+            &[("mask.a", 16.0), ("mask.d", 1.0)],
+            &[("mask.b", 90.0), ("mask.e", 1.0)],
+        ];
+        let mut tag = 0;
+        for extreme in extremes {
+            let values = extreme
+                .iter()
+                .map(|&(key, value)| (key.to_string(), value))
+                .collect();
+            let mut draw = |progress| {
+                tag += 1;
+                let group = Group {
+                    route: None,
+                    pictures: vec![solid(1, &red, None), solid(2, &blue, None)],
+                    graph_effects: None,
+                    opacity: 1.0,
+                    blend: crate::Blend::Alpha,
+                    mixer: None,
+                    transition: Some(crate::MixerSource {
+                        patch: brush,
+                        values: &values,
+                        progress,
+                    }),
+                    effects: crate::Effects::default(),
+                };
+                let _ = screen.capture(&[Item::Group(group)], (128, 72), &post, tag);
+                screen.capture_finish().pop().unwrap().rgba
+            };
+            assert!(draw(0.0).chunks(4).all(|pixel| pixel == red), "{extreme:?}");
+            assert!(
+                draw(1.0).chunks(4).all(|pixel| pixel == blue),
+                "{extreme:?}"
+            );
+            let middle = draw(0.5);
+            // The relief lights and shades the paint, so only which picture leads is looked at.
+            assert!(middle.chunks(4).any(|p| p[0] > 200 && p[2] < 50));
+            assert!(middle.chunks(4).any(|p| p[2] > 150 && p[0] < 100));
+        }
     }
 
     #[test]
