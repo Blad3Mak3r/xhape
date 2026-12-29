@@ -235,6 +235,27 @@ fn the_screens_of_a_lost_device_should_share_the_new_one() {
     assert!(after == before, "the same pictures");
 }
 
+#[test]
+fn a_composition_that_panicked_should_not_be_taken_by_the_next_screen() {
+    let _alone = alone();
+    let Some(screens) = screens(1, Screen::offscreen_sharing) else {
+        return;
+    };
+    let Some(broken) = screens[0].compositor.clone() else {
+        return;
+    };
+    let drawing = Arc::clone(&broken);
+    let panicked = std::thread::spawn(move || {
+        let _composer = drawing.lock();
+        panic!("halfway through a frame, as the test wants");
+    });
+    assert!(panicked.join().is_err());
+
+    let next = Screen::offscreen_sharing().expect("another screen");
+    let next = next.compositor.expect("sharing");
+    assert!(!Arc::ptr_eq(&next, &broken));
+}
+
 /// Prints what a frame of the show costs on 1 to 4 screens, each with its own composition and
 /// all with one: `cargo test --release -p xhape-render composition_costs -- --ignored --nocapture`
 #[test]
