@@ -130,12 +130,28 @@ impl Default for ArtnetPrefs {
     }
 }
 
-#[derive(Debug, Default, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct ControlPrefs {
     pub midi: MidiPrefs,
     pub osc: OscPrefs,
     pub artnet: ArtnetPrefs,
+    /// Whether Xhape opens a MIDI port of its own for the other programs. Off on Windows until the user asks: it goes
+    /// through the new MIDI service there, which can take long to answer or not answer at all.
+    pub virtual_port: bool,
+}
+
+// On Windows alone, `virtual_port` is what a derive would give.
+#[allow(clippy::derivable_impls)]
+impl Default for ControlPrefs {
+    fn default() -> Self {
+        Self {
+            midi: MidiPrefs::default(),
+            osc: OscPrefs::default(),
+            artnet: ArtnetPrefs::default(),
+            virtual_port: cfg!(not(windows)),
+        }
+    }
 }
 
 /// Whether an input is listening, and if not, why.
@@ -213,6 +229,8 @@ pub struct Control {
     /// The target of a VJ mapping the next control touched is to be learned for (see
     /// [`crate::vj::control`]).
     vj_learn: SharedLearn,
+    /// Xhape's own MIDI port was asked for: it is opened once and stays until the app ends.
+    virtual_port: AtomicBool,
 }
 
 pub type SharedControl = Arc<Control>;
@@ -223,19 +241,6 @@ pub type SharedLearn = Arc<Mutex<Option<Target>>>;
 impl App {
     /// Opens the inputs the saved preferences ask for. Called once the app is up.
     pub fn control_start(self: &Arc<Self>) {
-        // From the start, so that other programs find the port before Xhape sends anything.
-        match virtual_port::open() {
-            Ok(()) => log::info!(
-                "the MIDI port \"{}\" is open{}",
-                virtual_port::NAME,
-                if virtual_port::uses_preview() {
-                    ", through the preview of Windows MIDI Services"
-                } else {
-                    ""
-                }
-            ),
-            Err(err) => log::info!("no virtual MIDI port: {err}"),
-        }
         let prefs = load(&self.control_file());
         self.control.apply(self, prefs);
     }

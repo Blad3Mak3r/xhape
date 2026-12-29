@@ -485,7 +485,12 @@ impl VjRunner {
                 log::info!("vj control: learned {source:?}");
                 self.app.events().emit(Event::VjLearned(source));
             }
-            Err(err) => log::warn!("vj control: the control was not learned: {err}"),
+            Err(err) => {
+                log::warn!("vj control: the control was not learned: {err}");
+                self.app
+                    .events()
+                    .emit(Event::VjLearnFailed(err.to_string()));
+            }
         }
         true
     }
@@ -879,6 +884,19 @@ mod tests {
         ));
         runner.key(&key("KeyQ", false), &mut Vec::new());
         assert_eq!(project(&app).vj.mappings.len(), 1, "the next key is taken");
+    }
+
+    #[test]
+    fn a_control_touched_while_editing_is_locked_should_say_why_it_was_not_learned() {
+        let (_dir, app) = vj_app();
+        let (mut runner, told) = runner(&app);
+        app.vj_lock_set(true);
+        learn(&mut runner, &app, Target::StopAll, 127);
+        assert!(project(&app).vj.mappings.is_empty());
+        assert!(matches!(
+            &told.lock().unwrap()[..],
+            [Event::VjLearnFailed(why)] if why.contains("gridLocked")
+        ));
     }
 
     #[test]

@@ -247,6 +247,19 @@ fn the_values_of_a_burst_should_coalesce_to_the_last_but_presses_stay() {
 }
 
 #[test]
+fn a_source_should_match_its_port_after_alsa_numbers_it_again() {
+    let on = |port: &str| Source::Midi {
+        port: Some(port.into()),
+        channel: 1,
+        kind: MidiKind::Note,
+        number: 60,
+    };
+    let learned = on("APC40 mkII:APC40 mkII MIDI 1 20:0");
+    assert!(learned.matches(&on("APC40 mkII:APC40 mkII MIDI 1 28:0")));
+    assert!(!learned.matches(&on("APC40 mkII:APC40 mkII MIDI 2 28:1")));
+}
+
+#[test]
 fn a_source_should_match_the_port_by_name_only_when_both_have_one() {
     let heard = cc(7);
     let other_port = Source::Midi {

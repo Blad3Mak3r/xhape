@@ -21,6 +21,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
+use slint::winit_030::winit::keyboard::PhysicalKey;
 use slint::{CloseRequestResponse, ComponentHandle, Model, Timer, TimerMode};
 use xhape_app::App;
 use xhape_app::analysis::Levels;
@@ -193,8 +194,8 @@ pub struct VjEditor {
     /// The pictures of graphs drawn when the window last took them.
     sketches: Cell<u64>,
     file_drag: RefCell<file_drop::FileDrag>,
-    /// The digit the last key pressed is, for the shortcuts with Shift and a digit.
-    digit: Cell<Option<u8>>,
+    /// The place of the last key that moved, for the shortcuts with Shift and a digit and the signs that are mapped.
+    place: Cell<Option<PhysicalKey>>,
     view: RefCell<VjView>,
     /// What the inspector shows, and the state of its tabs, folds and scrubs.
     inspector: RefCell<InspectorView>,
@@ -479,7 +480,7 @@ impl VjEditor {
             moved: Cell::default(),
             sketches: Cell::new(sketch::arrivals()),
             file_drag: RefCell::default(),
-            digit: Cell::default(),
+            place: Cell::default(),
             view: RefCell::default(),
             inspector: RefCell::default(),
             library: RefCell::default(),

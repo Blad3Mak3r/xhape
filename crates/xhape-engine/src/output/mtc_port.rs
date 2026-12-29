@@ -25,7 +25,7 @@ pub(crate) fn connect_midi(
     index: usize,
     client: &str,
 ) -> Result<(usize, String, MidiOut), String> {
-    if hint == virtual_port::NAME && virtual_port::open().is_ok() {
+    if hint == virtual_port::NAME && virtual_port::is_ready() {
         // No position in the system's list is this one.
         return Ok((usize::MAX, hint.to_owned(), MidiOut::Virtual(VirtualOut)));
     }

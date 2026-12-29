@@ -71,6 +71,26 @@ pub const MAX_UNIVERSE: u16 = 0x7FFF;
 /// Longest key code a mapping keeps.
 const MAX_CODE: usize = 32;
 
+/// The name of a port without what changes from one connection to the next: case, surrounding whitespace and the
+/// `client:port` numbers ALSA appends to it.
+pub fn port_key(name: &str) -> String {
+    let name = name.trim();
+    let without_numbers = match name.rsplit_once(' ') {
+        Some((head, tail)) if is_alsa_address(tail) => head,
+        _ => name,
+    };
+    without_numbers.trim().to_lowercase()
+}
+
+/// `24:0`, the client and port numbers at the end of an ALSA port name.
+fn is_alsa_address(token: &str) -> bool {
+    token.split_once(':').is_some_and(|(client, port)| {
+        [client, port]
+            .iter()
+            .all(|part| !part.is_empty() && part.bytes().all(|b| b.is_ascii_digit()))
+    })
+}
+
 /// A key the app uses itself: `cmd` is Ctrl (Cmd on macOS), and `action` what the window does.
 #[derive(Deserialize)]
 struct AppShortcut {
@@ -142,7 +162,7 @@ impl Source {
 
     /// Whether what was heard (`heard`, with the port it came from) is this source. A mapping
     /// without a port hint, or a message without a port, matches any port; otherwise the names
-    /// agree, ignoring case.
+    /// agree by their [`port_key`].
     pub fn matches(&self, heard: &Source) -> bool {
         match (self, heard) {
             (
@@ -163,7 +183,7 @@ impl Source {
                     && kind == heard_kind
                     && number == heard_number
                     && match (port, heard_port) {
-                        (Some(a), Some(b)) => a.eq_ignore_ascii_case(b),
+                        (Some(a), Some(b)) => a == b || port_key(a) == port_key(b),
                         _ => true,
                     }
             }

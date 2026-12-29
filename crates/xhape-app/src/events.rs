@@ -55,6 +55,8 @@ pub enum Event {
     WebChanged(crate::web::WebSummary),
     /// The key the learn refused because the app uses it.
     VjLearnRefused(Source),
+    /// What the user touched could not be mapped, and why: the wait for a control is over.
+    VjLearnFailed(String),
 }
 
 type Subscriber = Box<dyn Fn(&Event) + Send + Sync>;

@@ -13,6 +13,7 @@ use serde::{Serialize, Serializer};
 use thiserror::Error;
 
 use crate::virtual_port;
+use xhape_project::vj_mapping::port_key;
 
 /// Rates worth offering in a picker; a device usually reports a continuous range instead.
 const STANDARD_RATES: [u32; 6] = [44_100, 48_000, 88_200, 96_000, 176_400, 192_000];
@@ -215,14 +216,10 @@ fn is_listed(host: &str, pcm_id: Option<&str>, name: &str) -> bool {
 }
 
 /// The ports of the system, with Xhape's own once, last and by its plain name: it is not reached through the system.
-fn with_virtual(names: impl Iterator<Item = String>) -> Vec<MidiPort> {
+pub(crate) fn with_virtual(names: impl Iterator<Item = String>) -> Vec<MidiPort> {
     names
         .filter(|name| !virtual_port::is_own(name))
-        .chain(
-            virtual_port::open()
-                .is_ok()
-                .then(|| virtual_port::NAME.into()),
-        )
+        .chain(virtual_port::is_ready().then(|| virtual_port::NAME.into()))
         .map(|name| MidiPort { name })
         .collect()
 }
@@ -276,30 +273,12 @@ pub fn find_by_name<'a, T>(
         .filter(|item| name(item) == hint)
         .nth(index)
         .or_else(|| {
-            let hint = normalize(hint);
+            let hint = port_key(hint);
             items
                 .iter()
-                .filter(|item| normalize(name(item)) == hint)
+                .filter(|item| port_key(name(item)) == hint)
                 .nth(index)
         })
-}
-
-fn normalize(name: &str) -> String {
-    let name = name.trim();
-    let without_ports = match name.rsplit_once(' ') {
-        Some((head, tail)) if is_alsa_address(tail) => head,
-        _ => name,
-    };
-    without_ports.trim().to_lowercase()
-}
-
-/// `24:0`, the client and port numbers at the end of an ALSA port name.
-fn is_alsa_address(token: &str) -> bool {
-    token.split_once(':').is_some_and(|(client, port)| {
-        [client, port]
-            .iter()
-            .all(|part| !part.is_empty() && part.bytes().all(|b| b.is_ascii_digit()))
-    })
 }
 
 #[cfg(test)]

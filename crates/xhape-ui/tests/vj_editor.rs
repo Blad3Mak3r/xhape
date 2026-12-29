@@ -20,7 +20,7 @@ use xhape_project::vj::DropAt;
 use xhape_project::{ProjectMode, VjOp};
 use xhape_ui::shell::{Shell, on_vj};
 use xhape_ui::vj_editor::VjEditor;
-use xhape_ui::{DockData, InspectorData, VjCell, VjData, VjLayer};
+use xhape_ui::{DockData, InspectorData, MapState, VjCell, VjData, VjLayer};
 
 /// How long a step may take before the test gives up on it: a loaded runner is slow, and a step that works ends at once.
 const PATIENCE: Duration = Duration::from_secs(30);
@@ -183,6 +183,9 @@ fn a_show_is_edited_played_and_saved_from_the_window() {
     }));
     let path = show(&app, folder.path());
     app.pending_open().set(path.clone());
+    // What a key does to the show reaches the window as an event.
+    xhape_ui::events::bridge(&app);
+    app.control_start();
     let shell = Shell::install(Arc::clone(&app));
     shell.start().unwrap();
 
@@ -192,6 +195,7 @@ fn a_show_is_edited_played_and_saved_from_the_window() {
             opens();
             edits_undo_and_redo();
             plays_and_stops();
+            a_key_is_mapped_to_a_clip();
             waits_for_the_beat();
             a_synced_clip_waits_for_the_beat_by_itself();
             faders_are_one_step_each();
@@ -253,6 +257,35 @@ fn plays_and_stops() {
     until("blackout is on", |e| data(e).get_blackout());
     click("Blackout", 0);
     until("blackout is off", |e| !data(e).get_blackout());
+    ui(|e| data(e).invoke_cell_launched(0, 1));
+    until("an empty cell stops its layer", |e| {
+        cell(e, "Red").is_some_and(|cell| !cell.live)
+    });
+}
+
+/// The clip is clicked in map mode and the next key is its own, there and once the mode is off.
+fn a_key_is_mapped_to_a_clip() {
+    let tag = |e: &VjEditor| {
+        let clip = cell(e, "Red").unwrap().clip;
+        let state = e.window().global::<MapState>();
+        state.invoke_mark_tag("clipLaunch".into(), clip, false)
+    };
+    let mapping = |e: &Rc<VjEditor>| e.window().global::<MapState>().get_on();
+    press(&[Key::Control, Key::Shift], "k");
+    until("map mode is on", mapping);
+    ui(|e| {
+        let clip = cell(e, "Red").unwrap().clip;
+        let state = e.window().global::<MapState>();
+        state.invoke_pick("clipLaunch".into(), clip);
+    });
+    press(&[], "q");
+    until("the clip shows its key", move |e| tag(e) == "Q");
+    press(&[], Key::Escape);
+    until("map mode is off", move |e| !mapping(e));
+    press(&[], "q");
+    until("the key plays the clip", |e| {
+        cell(e, "Red").is_some_and(|cell| cell.live)
+    });
     ui(|e| data(e).invoke_cell_launched(0, 1));
     until("an empty cell stops its layer", |e| {
         cell(e, "Red").is_some_and(|cell| !cell.live)

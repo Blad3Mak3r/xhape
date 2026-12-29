@@ -108,7 +108,7 @@ pub(crate) fn open_input(
     ignore: Ignore,
     mut on: impl FnMut(&[u8]) + Send + 'static,
 ) -> Result<(String, Box<dyn Send>), ListenError> {
-    if hint == virtual_port::NAME && virtual_port::open().is_ok() {
+    if hint == virtual_port::NAME && virtual_port::is_ready() {
         return Ok((hint.to_owned(), Box::new(virtual_port::listen(on))));
     }
     let mut client =

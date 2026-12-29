@@ -42,7 +42,7 @@ pub(crate) use self::edit::{
 pub use self::edit::{linkable, prune, rebind};
 pub use self::model::{
     ButtonMode, Class, DMX_CHANNELS, Follow, Knob, Link, MAX_UNIVERSE, Mapping, MidiKind, Source,
-    Target, vj_keys,
+    Target, port_key, vj_keys,
 };
 pub use self::osc::{osc_command, osc_level};
 pub use self::react::{

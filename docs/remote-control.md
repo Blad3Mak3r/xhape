@@ -39,8 +39,10 @@ second and works again when it is back, with nothing to touch; so does one whose
 
 ### Other programs on the same computer
 
-On Windows 11 25H2 or later, Linux and macOS, Xhape has a MIDI port of its own, **Xhape virtual port**, from the moment it starts until it is closed.
-Other programs find it in their lists of MIDI devices, with nothing else to install:
+On Windows 11 25H2 or later, Linux and macOS, Xhape can have a MIDI port of its own, **Xhape virtual port**, from the moment it starts until it is closed.
+Switch it on or off in **Preferences > Remote control > MIDI**: it is on by default on Linux and macOS, and **off on Windows**,
+where Xhape does not touch the new MIDI service until you switch it on. Other programs find it in their lists of MIDI devices,
+with nothing else to install:
 
 - **From another program to Xhape:** choose **Xhape virtual port** as the input port here (or as the timecode input), and send
   to it from the other program.
@@ -53,7 +55,7 @@ On Windows it uses **a preview version of Windows MIDI Services**, Microsoft's n
 has it. **Help > About Xhape** says so while it is in use. If something goes wrong with that port, tell us from
 **Report a problem** there.
 
-The port is not in the lists before Windows 11 25H2, or when the computer is set to the old MIDI system (legacy MIDI API). Use
+The port is not in the lists while it is switched off, before Windows 11 25H2, or when the computer is set to the old MIDI system (legacy MIDI API). Use
 a loopback port instead, such as one made with loopMIDI: Xhape lists it like any other. The log says why there is no port.
 
 ## OSC
@@ -175,6 +177,9 @@ backend runs the mapping; Hold uses the release, so a Piano clip stops when the 
 - The keys go to mappings only in a VJ show, with no dialog open and while the focus is **not in a text field**, and not
   in map mode (where keys edit). The window forwards a key only when the show has a key mapping (and while a learn waits).
 - To learn, click a control in map mode and **press the key**. **Esc** cancels the learn and is never a source.
+- A key that writes a sign (`ñ`, `<`, a digit with Shift) is learned by its place too, and shown by the name of that place:
+  `ñ` on a Spanish keyboard is `Semicolon`. Accent keys that wait for the next letter cannot be learned.
+- With [editing locked](vj-mode.md#locking-the-editing) nothing is learned: the status bar says so and the control stops waiting.
 - **Keys the app uses cannot be learned.** The choice is to refuse rather than let a mapping win only outside map mode,
   because a key that does one thing in map mode and another in the show is a surprise on stage. Refused are
   only the keys Resolume also has by default (see [Keys](vj-mode.md#keys)): **Ctrl or Cmd** with N, O, S, Z, Y, K, L, T, C, X or V,

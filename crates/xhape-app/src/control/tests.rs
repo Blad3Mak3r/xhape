@@ -22,6 +22,13 @@ fn the_defaults_should_listen_to_nothing() {
     assert!(!prefs.midi.feedback, "the lights are off until asked for");
     assert_eq!(prefs.osc.port, DEFAULT_OSC_PORT);
     assert!(prefs.midi.bindings.is_empty());
+    assert_eq!(
+        prefs.virtual_port,
+        cfg!(not(windows)),
+        "Windows has it only when asked for"
+    );
+    let before_it = serde_json::from_str::<ControlPrefs>(r#"{"osc":{"port":9000}}"#).unwrap();
+    assert_eq!(before_it.virtual_port, prefs.virtual_port);
 }
 
 #[test]

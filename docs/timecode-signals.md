@@ -395,7 +395,7 @@ output to open) and sends dragged seeks and faders one at a time, newest value l
   and extrapolates with the wall clock (at most 100 ms), so quarter frames are not quantised to the audio buffer. It sends
   a full frame whenever the transport epoch changes. A missing MIDI port becomes a warning in `OutputInfo`; the audio side
   still starts. Every MTC output has a thread of its own; two ports with the same name are told apart by `portIndex`.
-- `Xhape virtual port` (`virtual_port.rs`; on Windows through `xhape-midi2`, from Windows 11 25H2) is one port for the whole app, opened when it starts. The MTC, the
+- `Xhape virtual port` (`virtual_port.rs`; on Windows through `xhape-midi2`, from Windows 11 25H2) is one port for the whole app, opened when it starts if its preference is on (off by default on Windows). The MTC, the
   MIDI clock, the MIDI tracks and the lights of a controller share its one output, and the remote control and the timecode
   input share its one input. It is listed last, by its plain name.
 - The audio device always provides the clock, so an MTC-only project still opens one (the default output).

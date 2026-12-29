@@ -5,6 +5,10 @@ use super::*;
 /// How often the port is looked for, and so how long a controller takes to work again.
 const LOOK_EVERY: Duration = Duration::from_secs(1);
 
+/// How long opening the port is waited for, to answer with how it went. The MIDI service of Windows can take far longer to
+/// start, and the keyboard, OSC and DMX must not wait with it.
+const FIRST_LOOK: Duration = Duration::from_secs(2);
+
 /// How the port is doing, written by the thread that watches it and read by the preferences.
 pub(super) type SharedLinkState = Arc<Mutex<LinkState>>;
 
@@ -22,7 +26,7 @@ pub(super) struct MidiLink {
 }
 
 impl MidiLink {
-    /// Opens the port if it is connected, on the caller's thread, and watches it from then on.
+    /// Opens the port if it is connected, on a thread that watches it from then on.
     pub(super) fn start(name: String, index: usize, inputs: mpsc::Sender<Input>) -> Self {
         let open = {
             let name = name.clone();
@@ -35,32 +39,38 @@ impl MidiLink {
             }
         };
         let mut port = Port::new(open);
-        port.look(true);
-        report(&name, &port.state);
-        let state = Arc::new(Mutex::new(port.state.clone()));
+        let state = SharedLinkState::default();
         let (stop, stopped) = mpsc::channel();
+        let (looked, first_look) = mpsc::channel();
         let thread = thread::Builder::new()
             .name("xhape-control-midi".into())
             .spawn({
                 let state = Arc::clone(&state);
                 move || {
+                    let tell = |port: &LinkState| {
+                        report(&name, port);
+                        state
+                            .lock()
+                            .unwrap_or_else(PoisonError::into_inner)
+                            .clone_from(port);
+                    };
+                    port.look(true);
+                    tell(&port.state);
+                    let _ = looked.send(());
                     while stopped.recv_timeout(LOOK_EVERY) == Err(RecvTimeoutError::Timeout) {
                         // MIDI that cannot be listed says nothing about the port.
                         let Ok(connected) = MidiListener::is_connected(&name, index) else {
                             continue;
                         };
                         if port.look(connected) {
-                            report(&name, &port.state);
-                            state
-                                .lock()
-                                .unwrap_or_else(PoisonError::into_inner)
-                                .clone_from(&port.state);
+                            tell(&port.state);
                         }
                     }
                 }
             })
             .inspect_err(|err| log::warn!("remote control: the MIDI port is not watched: {err}"))
             .ok();
+        let _ = first_look.recv_timeout(FIRST_LOOK);
         Self {
             state,
             stop: Some(stop),
