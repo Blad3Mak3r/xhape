@@ -139,19 +139,20 @@ fn generator_number(name: &str) -> Option<Spec> {
     let &(key, min, max, step) = generator::NUMBERS.iter().find(|n| n.0 == name)?;
     let (unit, shown, decimals) = match key {
         "rate" => ("Hz", 1.0, 1),
-        "angle" | "rotation" => ("°", 1.0, 1),
+        "angle" | "rotation" | "tilt" => ("°", 1.0, 1),
         "width" | "opacity" | "fill" | "length" | "offset" | "flash" | "fade" | "positionX"
-        | "positionY" | "gap" | "gain" | "softness" | "pulse" | "stagger" | "amount" => {
+        | "positionY" | "gap" | "gain" | "softness" | "pulse" | "stagger" | "amount"
+        | "density" | "depth" | "sway" | "rockX" | "rockY" | "thickness" | "light" => {
             ("%", 100.0, 0)
         }
         "size" | "particleSize" => ("%", 100.0, 1),
         "transition" => ("s", 1.0, 2),
         "lineWidth" => ("px", 1.0, 1),
         "radius" => ("px", 1.0, 0),
-        "echoes" | "bars" | "count" | "margin" => ("", 1.0, 0),
+        "echoes" | "bars" | "count" | "margin" | "turnsX" | "turnsY" | "turnsZ" => ("", 1.0, 0),
         _ => ("", 1.0, 2),
     };
-    let whole = matches!(key, "echoes" | "bars" | "count" | "margin");
+    let whole = generator::is_whole(key);
     Some(Spec::Number(NumSpec {
         key: key.into(),
         min,
@@ -219,28 +220,33 @@ fn generator_specs(generator: &Generator, cameras: &[(String, String)]) -> Vec<S
             }),
         ],
         "animatedText" => {
-            let (comes, moves) = match generator {
+            let (comes, moves, rains) = match generator {
                 Generator::AnimatedText {
                     enter,
                     motion,
                     exit,
                     ..
                 } => (
-                    *enter != TextEntrance::None || *exit != TextEntrance::None,
-                    *motion != TextMotion::None && !motion.crosses(),
+                    !generator.rains()
+                        && (*enter != TextEntrance::None || *exit != TextEntrance::None),
+                    !matches!(motion, TextMotion::None | TextMotion::Rain) && !motion.crosses(),
+                    generator.rains(),
                 ),
-                _ => (false, false),
+                _ => (false, false, false),
             };
             // The settings of an entrance, an exit or a motion there is not.
             let timing = |spec: Option<Spec>| spec.filter(|_| comes);
             let beat = |spec: Option<Spec>| spec.filter(|_| moves);
+            // Copies that rain fill the composition, and do not come in or leave.
+            let placed = |spec: Option<Spec>| spec.filter(|_| !rains);
+            let rain = |name: &str| number(name).filter(|_| rains);
             const ENTRANCES: [&str; 15] = [
                 "none", "type", "fade", "up", "down", "left", "right", "grow", "shrink", "pop",
                 "bounce", "spin", "flip", "scatter", "scramble",
             ];
             vec![
                 Some(Spec::Text("text".into())),
-                Some(choice("enter", &ENTRANCES)),
+                placed(Some(choice("enter", &ENTRANCES))),
                 Some(choice(
                     "motion",
                     &[
@@ -260,10 +266,12 @@ fn generator_specs(generator: &Generator, cameras: &[(String, String)]) -> Vec<S
                         "scrollRight",
                         "scrollUp",
                         "scrollDown",
+                        "rain",
                     ],
                 )),
-                Some(choice("exit", &ENTRANCES)),
-                (comes || moves).then(|| choice("by", &["letter", "word", "line", "block"])),
+                placed(Some(choice("exit", &ENTRANCES))),
+                (comes || moves || rains)
+                    .then(|| choice("by", &["letter", "word", "line", "block"])),
                 timing(Some(choice(
                     "order",
                     &["forward", "backward", "outwards", "inwards", "random"],
@@ -272,15 +280,26 @@ fn generator_specs(generator: &Generator, cameras: &[(String, String)]) -> Vec<S
                 timing(number("stagger")),
                 beat(number("cycle")),
                 beat(number("amount")),
+                rain("density"),
+                rain("depth"),
+                rain("tilt"),
+                rain("sway"),
+                rain("turnsX"),
+                rain("turnsY"),
+                rain("turnsZ"),
+                rain("rockX"),
+                rain("rockY"),
+                rain("thickness"),
+                rain("light"),
                 Some(Spec::Font("font".into())),
                 Some(Spec::Font("style".into())),
                 number("size"),
                 Some(colour("colour")),
                 number("opacity"),
                 Some(choice("align", &["left", "center", "right"])),
-                number("positionX"),
-                number("positionY"),
-                number("rotation"),
+                placed(number("positionX")),
+                placed(number("positionY")),
+                placed(number("rotation")),
                 number("tracking"),
                 number("leading"),
             ]

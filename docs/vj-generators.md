@@ -260,6 +260,34 @@ tempo. Set it to 1 for a pulse on every beat.
 | Shimmer | A light runs through the parts. |
 | Rainbow | The colours of the rainbow run through the parts, mixed with the text's own when Amount is under 100%. |
 | Scroll left, right, up, down | The whole text crosses the composition from outside one edge to outside the other. |
+| Rain | Copies of the text fall without end, as in [Logo Rain](#logo-rain) (see [A rain of text](#a-rain-of-text)). |
+
+### A rain of text
+
+With **Motion** at Rain, copies of the text fall at several depths, turning in 3D. **Animate by** says what falls: Block
+rains the whole text, Line and Word rain its lines or words, and Letter its letters, each copy one of them by chance. Up
+to 64 different ones fall, the first in the text.
+
+The copies have the font, style, colour, spacing and opacity of the text, and **Size** is that of the nearest ones. These
+settings show only with Rain:
+
+| Setting | Range | Default | Does |
+| --- | --- | --- | --- |
+| Density | 0 to 100% | 35% | How many copies there are. |
+| Depth | 0 to 100% | 60% | How much smaller, slower and dimmer the far copies are. |
+| Tilt | 0 to 180° | 12° | The most a copy is turned, to either side. |
+| Sway | 0 to 100% | 30% | How much the copies swing as they fall. |
+| Turns X, Turns Y, Turns Z | 0 to 20, whole | 0, 6, 0 | How many times a copy turns round each axis in 20 seconds at normal speed. |
+| Rock X, Rock Y | 0 to 100% | 0% | How far the copies rock to either side of those axes. With Turns X and Turns Y at 0 the text never shows its back, so it can always be read. |
+| Thickness | 0 to 100% | 30% | How deep the copies are. |
+| Light | 0 to 100% | 60% | A lamp that shades the copies as they turn. |
+
+The rain has no beginning or end, so Entrance, Exit and their settings, Beats per pass, Amount, Position and Rotation do
+nothing and are hidden, and the clip has the transport of the [clips made of particles](#clips-made-of-particles). To move
+or turn the whole rain, use the clip's **Transform**. Copies are at most 60% of the composition's height, and very small
+text is drawn at 2% of it.
+
+A text over a video of a CUE timeline cannot rain, as it has an end.
 
 ### The length of an animated text
 
@@ -486,7 +514,8 @@ resolution, which their soft edges hide.
 
 ### Clips made of particles
 
-Particles, [Logo Rain](#logo-rain) and any graph of your own with a **Rain** node go on for as long as their clip plays:
+Particles, [Logo Rain](#logo-rain), an [Animated Text that rains](#a-rain-of-text) and any graph of your own with a
+**Rain** node go on for as long as their clip plays:
 they do not loop, end or start over. Their **Transport** has no strip, region or cues, and nothing happens at
 an end. It has three settings:
 
@@ -663,7 +692,7 @@ numbers that can be modulated:
 | Color Bars | none |
 | Noise | Rate |
 | Text Block | Size, Opacity, Position X, Position Y, Rotation, Spacing X, Spacing Y |
-| Animated Text | Amount, Size, Opacity, Position X, Position Y, Rotation, Spacing X, Spacing Y |
+| Animated Text | Amount, Size, Opacity, Position X, Position Y, Rotation, Spacing X, Spacing Y; with Rain, Size, Opacity, Spacing X, Spacing Y and all the settings of the rain |
 | QR Code | Size, Opacity, Position X, Position Y |
 | Outline | Width, Radius, Fill, Length, Offset, Beats per pass |
 | Chaser | Beats, Flash, Fade, Echoes |

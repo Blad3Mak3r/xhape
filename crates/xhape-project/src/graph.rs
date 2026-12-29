@@ -15,7 +15,9 @@ pub mod shader;
 pub use edit::{CanvasClipboard, CanvasEdit, CanvasEditResult};
 pub use groups::{Group, GroupBox, Inlet, MacroTag, Outlet, Port, ScopeView, ViewEdge, ViewEnd};
 pub use macros::{Macro, MacroInput};
-pub use presets::{effect_presets, generator_presets, mixer_presets};
+pub use presets::{
+    RAIN_PICTURE, RAIN_SECONDS, effect_presets, generator_presets, mixer_presets, text_rain,
+};
 
 pub(crate) const MAX_NODES: usize = 64;
 const MAX_PATCHES: usize = 64;
@@ -1126,6 +1128,8 @@ impl NodeKind {
                         unit("rockY", 0.0),
                         unit("thickness", 0.0),
                         unit("light", 0.0),
+                        count("columns", 1.0),
+                        count("rows", 1.0),
                     ]
                 },
             ),

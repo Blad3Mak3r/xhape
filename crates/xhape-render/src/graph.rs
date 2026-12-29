@@ -2199,7 +2199,18 @@ mod tests {
         screen: &mut crate::Screen,
         patch: &Patch,
         values: &BTreeMap<String, f32>,
+        at: (u64, f64),
+    ) -> Vec<u8> {
+        shown_frame(screen, patch, values, at, &[])
+    }
+
+    /// [`filter_frame`] with the pictures of the media nodes.
+    fn shown_frame(
+        screen: &mut crate::Screen,
+        patch: &Patch,
+        values: &BTreeMap<String, f32>,
         (id, seconds): (u64, f64),
+        media: &[crate::GraphMedia<'_>],
     ) -> Vec<u8> {
         use crate::{Blend, Effects, GraphSource, Item, Picture, Post};
         let picture = Picture {
@@ -2214,7 +2225,7 @@ mod tests {
                     seconds,
                     beats: 0.0,
                 },
-                media: &[],
+                media,
             }),
             graph_effects: None,
             projection: None,
@@ -2419,6 +2430,67 @@ mod tests {
             assert_eq!(drawn(&[(axis, 0.0), ("phase", 0.0)]), thick, "{axis}");
         }
         assert_eq!(lit(&drawn(&[("density", 0.0)])), 0);
+    }
+
+    #[test]
+    fn gpu_rain_picks_the_pictures_of_a_sheet() {
+        use xhape_project::generator::TextRain;
+        use xhape_project::graph::{RAIN_PICTURE, text_rain};
+        let Ok(mut screen) = crate::Screen::offscreen() else {
+            return;
+        };
+        let flat = TextRain {
+            density: 1.0,
+            depth: 0.0,
+            tilt: 0.0,
+            sway: 0.0,
+            turns_y: 0.0,
+            thickness: 0.0,
+            light: 0.0,
+            ..TextRain::default()
+        };
+        // Four cells: red, green, blue and an empty one.
+        let sheet: Vec<u8> = (0..64 * 64)
+            .flat_map(|at| match (at % 64 / 32, at / 64 / 32) {
+                (0, 0) => [255, 0, 0, 255],
+                (1, 0) => [0, 255, 0, 255],
+                (0, 1) => [0, 0, 255, 255],
+                _ => [0; 4],
+            })
+            .collect();
+        let media = [crate::GraphMedia {
+            node: RAIN_PICTURE,
+            id: 1,
+            width: 64,
+            height: 64,
+            pixels: Pixels::Rgba(&sheet),
+        }];
+        let mut drawn = |grid| {
+            let patch = text_rain(grid, 0.3, flat);
+            validate_graph(&patch).unwrap();
+            shown_frame(&mut screen, &patch, &BTreeMap::new(), (1, 0.0), &media)
+        };
+        let count = |frame: &[u8], pure: bool| {
+            [0, 1, 2].map(|c| {
+                let of = |p: &&[u8]| {
+                    p[c] > 250 && (!pure || p[..3].iter().filter(|v| **v > 5).count() == 1)
+                };
+                frame.chunks(4).filter(of).count()
+            })
+        };
+        let picked = drawn((2, 2));
+        assert!(
+            count(&picked, true).iter().all(|n| *n > 20),
+            "{:?}",
+            count(&picked, true)
+        );
+        // With one picture each copy has them all.
+        assert_ne!(drawn((1, 1)), picked);
+        let (a, b) = (
+            text_rain((2, 2), 0.3, flat),
+            text_rain((5, 3), 0.1, TextRain::default()),
+        );
+        assert!(same_program(&a, &b), "no setting makes the shader again");
     }
 
     #[test]

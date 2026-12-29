@@ -1,6 +1,7 @@
 //! The still picture a generator's cell shows: what the generator really draws, at one moment chosen to show it well.
 //!
-//! Most are drawn at once, on the CPU, by the code that draws them in the show. A graph only the GPU draws, so a thread
+//! Most are drawn at once, on the CPU, by the code that draws them in the show. A graph (as is the rain of a text) only
+//! the GPU draws, so a thread
 //! with a screen of its own does it: until then the cell shows [`waiting`], and [`arrivals`] says when to look again.
 //! Nothing here knows Slint.
 
@@ -16,7 +17,7 @@ use xhape_project::generator::{Clocks, Generator, WaveformStyle};
 use xhape_project::graph::{Library, NodeKind, Patch};
 use xhape_project::mapping::{OutlineInput, Rect};
 use xhape_project::vj_modulation::{Bands, SPECTRUM, Sound, WAVE};
-use xhape_video::{Moment, generated};
+use xhape_video::{Frame, Moment, RainingText, generated};
 
 use super::cells::hex;
 
@@ -55,11 +56,44 @@ impl Swatch {
     }
 }
 
-/// A graph to draw: the key of its sketch, the graph and its values.
+/// A graph to draw and the key of its sketch.
 struct Job {
     key: u64,
+    graph: Drawing,
+}
+
+/// A graph, its values and, for the rain of a text, what its Media node shows.
+struct Drawing {
     patch: Patch,
     values: Values,
+    sheet: Option<Arc<Frame>>,
+}
+
+impl Drawing {
+    /// The graph that draws `generator`; `None` for one the CPU draws, and for one that has nothing to draw.
+    fn of(generator: &Generator, graphs: &Library) -> Option<Self> {
+        if let Generator::Graph { patch, values, .. } = generator {
+            return Some(Self {
+                patch: graphs.generator(patch)?.clone(),
+                values: values.clone(),
+                sheet: None,
+            });
+        }
+        let rain = RainingText::default().of(generator, COMPOSITION)?;
+        Some(Self {
+            patch: rain.patch,
+            values: Values::default(),
+            sheet: Some(rain.sheet),
+        })
+    }
+
+    /// What tells it from the others whatever its values are: texts that rain all have the same graph.
+    fn id(&self) -> String {
+        match &self.sheet {
+            None => self.patch.id.clone(),
+            Some(sheet) => format!("{}/{:x}", self.patch.id, sheet.index),
+        }
+    }
 }
 
 type Values = BTreeMap<String, f32>;
@@ -128,29 +162,31 @@ pub fn arrivals() -> u64 {
 
 /// The sketch of `generator`, whose graph is one of `graphs`. It never waits for the GPU.
 pub fn swatch(generator: &Generator, graphs: &Library) -> Swatch {
-    let (key, patch) = key(generator, graphs);
+    let key = key(generator, graphs);
     if let Some(done) = shelf().done.get(&key) {
         return done.clone();
     }
-    let Generator::Graph { values, .. } = generator else {
+    if !on_the_gpu(generator) {
         let sketch = drawn(generator);
         shelf().keep(key, sketch.clone());
         return sketch;
-    };
-    let Some(patch) = patch else {
+    }
+    let Some(graph) = Drawing::of(generator, graphs) else {
+        if generator.rains() {
+            // A text with nothing to rain.
+            let sketch = drawn(generator);
+            shelf().keep(key, sketch.clone());
+            return sketch;
+        }
         return waiting();
     };
     let mut shelf = shelf();
-    let shown = shelf.latest.get(&patch.id).cloned();
+    let shown = shelf.latest.get(&graph.id()).cloned();
     if !shelf.open {
         return shown.unwrap_or_else(waiting);
     }
     if !shelf.jobs.iter().any(|job| job.key == key) {
-        shelf.jobs.push_back(Job {
-            key,
-            patch: patch.clone(),
-            values: values.clone(),
-        });
+        shelf.jobs.push_back(Job { key, graph });
     }
     if !shelf.working {
         // The one before may still be letting go of the GPU.
@@ -170,32 +206,35 @@ pub fn swatch(generator: &Generator, graphs: &Library) -> Swatch {
 
 /// [`swatch`], waiting for the picture of a graph.
 pub fn finished(generator: &Generator, graphs: &Library) -> Swatch {
-    let (key, patch) = key(generator, graphs);
-    let (Generator::Graph { values, .. }, Some(patch)) = (generator, patch) else {
-        return swatch(generator, graphs);
-    };
+    let key = key(generator, graphs);
     if let Some(done) = shelf().done.get(&key) {
         return done.clone();
     }
+    let Some(drawing) = Drawing::of(generator, graphs) else {
+        return swatch(generator, graphs);
+    };
     let sketch = screen()
-        .and_then(|mut screen| graph(&mut screen, patch, values))
+        .and_then(|mut screen| graph(&mut screen, &drawing))
         .unwrap_or_else(waiting);
     shelf().keep(key, sketch.clone());
     sketch
 }
 
-/// What tells the sketch of `generator` from any other, and its graph when it is one.
-fn key<'a>(generator: &Generator, graphs: &'a Library) -> (u64, Option<&'a Patch>) {
+/// Whether only the GPU draws `generator`.
+fn on_the_gpu(generator: &Generator) -> bool {
+    matches!(generator, Generator::Graph { .. }) || generator.rains()
+}
+
+/// What tells the sketch of `generator` from any other.
+fn key(generator: &Generator, graphs: &Library) -> u64 {
     let mut hash = DefaultHasher::new();
     format!("{generator:?}").hash(&mut hash);
-    let patch = match generator {
-        Generator::Graph { patch, .. } => graphs.generator(patch),
-        _ => None,
-    };
-    if let Some(patch) = patch {
+    if let Generator::Graph { patch, .. } = generator
+        && let Some(patch) = graphs.generator(patch)
+    {
         format!("{patch:?}").hash(&mut hash);
     }
-    (hash.finish(), patch)
+    hash.finish()
 }
 
 /// Draws the graphs asked for until none is left, and lets go of the GPU.
@@ -217,11 +256,11 @@ fn work() {
         // One that cannot be drawn keeps the picture of waiting, not to be tried at every change.
         let sketch = screen
             .as_mut()
-            .and_then(|screen| graph(screen, &job.patch, &job.values))
+            .and_then(|screen| graph(screen, &job.graph))
             .unwrap_or_else(waiting);
         let mut shelf = shelf();
         shelf.keep(job.key, sketch.clone());
-        shelf.latest.insert(job.patch.id, sketch);
+        shelf.latest.insert(job.graph.id(), sketch);
         ARRIVALS.fetch_add(1, Ordering::Release);
     }
 }
@@ -267,7 +306,12 @@ fn stand_in() -> &'static (u32, Vec<u8>) {
     &SYMBOL
 }
 
-fn graph(screen: &mut xhape_render::Screen, patch: &Patch, values: &Values) -> Option<Swatch> {
+fn graph(screen: &mut xhape_render::Screen, drawing: &Drawing) -> Option<Swatch> {
+    let Drawing {
+        patch,
+        values,
+        sheet,
+    } = drawing;
     use xhape_render::{
         Blend, Effects, GraphMedia, GraphSource, Item, Picture, Pixels, Post, Time, validate_graph,
     };
@@ -289,17 +333,24 @@ fn graph(screen: &mut xhape_render::Screen, patch: &Patch, values: &Values) -> O
         narrow: [0.6; 6],
     };
     screen.forget_capture_history();
-    let (side, symbol) = stand_in();
+    let (width_of, height_of, pixels) = match sheet {
+        Some(sheet) => (sheet.width, sheet.height, &sheet.rgba[..]),
+        None => {
+            let (side, symbol) = stand_in();
+            (*side, *side, &symbol[..])
+        }
+    };
     let media: Vec<GraphMedia<'_>> = patch
         .nodes
         .iter()
         .filter(|node| node.kind == NodeKind::Media)
         .map(|node| GraphMedia {
             node: &node.id,
-            id: 1,
-            width: *side,
-            height: *side,
-            pixels: Pixels::Rgba(symbol),
+            // Another picture has another id, as a screen keeps the last one it was given.
+            id: sheet.as_ref().map_or(1, |sheet| sheet.index),
+            width: width_of,
+            height: height_of,
+            pixels: Pixels::Rgba(pixels),
         })
         .collect();
     let mut picture = None;

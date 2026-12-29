@@ -19,7 +19,10 @@ use crate::decode::Frame;
 
 mod animated;
 mod qr;
+mod rain;
 mod sound;
+
+pub use rain::{Raining, RainingText};
 
 /// The size of a gradient's picture: the shape of a 16:9 composition, so its angle is the one drawn.
 const GRADIENT: (u32, u32) = (256, 144);

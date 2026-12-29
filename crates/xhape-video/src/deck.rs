@@ -11,14 +11,14 @@ use xhape_cutout::{Behind, Cutout, Picture};
 use xhape_project::playhead::Tick;
 
 use xhape_project::generator::{Background, Generator, LiveSource};
-use xhape_project::graph::{Library, NodeMedia, Patch};
+use xhape_project::graph::{Library, NodeMedia, Patch, RAIN_PICTURE};
 use xhape_project::vj::Vj;
 use xhape_project::vj_modulation::{Band, Sound};
 use xhape_project::{Timeline, TrackKind, VideoFit};
 use xhape_svg::Svg;
 
 use crate::decode::{Frame, Texture};
-use crate::generate::{self, Moment, Scene};
+use crate::generate::{self, Moment, RainingText, Scene};
 use crate::grid::GridPlay;
 use crate::layers::{Cue, Layer, layers, upcoming};
 use crate::mapping::Rate;
@@ -213,6 +213,8 @@ pub struct VideoDeck {
     generated: HashMap<String, VecDeque<Arc<Frame>>>,
     /// How far the sound has pushed the particles of each clip shown, by clip id.
     pushed: HashMap<String, Pushed>,
+    /// The sheet of each clip shown whose text rains, by clip id.
+    raining: HashMap<String, RainingText>,
     /// The open live inputs by device name, one for all the clips that show the same device. A
     /// device is closed when no clip shown uses it.
     lives: HashMap<String, Live>,
@@ -508,6 +510,7 @@ impl VideoDeck {
             failures: Vec::new(),
             generated: HashMap::new(),
             pushed: HashMap::new(),
+            raining: HashMap::new(),
             lives: HashMap::new(),
             people: HashMap::new(),
             idle: VecDeque::new(),
@@ -603,6 +606,11 @@ impl VideoDeck {
             .retain(|key, _| shown.iter().any(|layer| belongs(key, &layer.clip)));
         self.pushed
             .retain(|clip, _| shown.iter().any(|layer| &layer.clip == clip));
+        self.raining.retain(|clip, _| {
+            let rains = |of: &Generator| of.rains();
+            let mut layers = shown.iter().filter(|layer| &layer.clip == clip);
+            layers.any(|layer| layer.generator.as_ref().is_some_and(rains))
+        });
         // The devices the media nodes of the graphs shown read, asked for in the default format.
         let graph_devices: Vec<String> = shown
             .iter()
@@ -630,6 +638,7 @@ impl VideoDeck {
             .map(|mut layer| {
                 let frame = match &layer.generator {
                     Some(Generator::Graph { .. }) => None,
+                    Some(text) if text.rains() => None,
                     Some(input @ Generator::LiveInput { device, .. }) => {
                         let asked = asked(input, device).unwrap_or_default();
                         let whole = self.live(device, asked, size);
@@ -694,6 +703,17 @@ impl VideoDeck {
                             })
                             .unwrap_or_default();
                         (graph, media)
+                    }
+                    Some(text) if text.rains() => {
+                        let rain = self.raining.entry(layer.clip.clone()).or_default();
+                        rain.of(text, size).map_or((None, Vec::new()), |rain| {
+                            layer.opacity *= rain.opacity;
+                            let sheet = ShownMedia {
+                                node: RAIN_PICTURE.into(),
+                                frame: Some(rain.sheet),
+                            };
+                            (Some(rain.patch), vec![sheet])
+                        })
                     }
                     _ => (None, Vec::new()),
                 };
@@ -1466,6 +1486,31 @@ mod tests {
         assert!(deck.generated.contains_key("clip/words"));
         deck.pictures(Vec::new(), (0, 0), &graphs, Scene::empty());
         assert!(deck.generated.is_empty(), "closed with its clip");
+    }
+
+    #[test]
+    fn a_text_that_rains_is_a_graph_with_its_sheet_and_lets_go_of_it_with_its_clip() {
+        let graphs = Library::default();
+        let mut deck = VideoDeck::new(|_| None);
+        let mut shown = |motion: &str| {
+            let text = serde_json::json!({
+                "kind": "animatedText", "motion": motion, "opacity": 0.5, "enter": "none", "exit": "none"
+            });
+            let layer = layer(serde_json::from_value(text).unwrap());
+            let shown = deck.pictures(vec![layer], (1920, 1080), &graphs, Scene::empty());
+            (shown, deck.raining.len(), deck.generated.len())
+        };
+        let (rain, sheets, pictures) = shown("rain");
+        assert!(rain[0].frame.is_none() && rain[0].graph.is_some());
+        assert!(rain[0].media[0].frame.is_some());
+        assert_eq!(rain[0].layer.opacity, 0.5);
+        assert_eq!((sheets, pictures), (1, 0));
+        let (still, sheets, _) = shown("none");
+        assert!(still[0].frame.is_some() && still[0].graph.is_none());
+        assert_eq!(sheets, 0, "it does not rain any more");
+        shown("rain");
+        deck.pictures(Vec::new(), (0, 0), &graphs, Scene::empty());
+        assert!(deck.raining.is_empty(), "closed with its clip");
     }
 
     fn fixture_deck() -> VideoDeck {

@@ -1928,6 +1928,7 @@ fn the_transport_of_a_clip_made_of_particles_should_have_no_strip_nor_random_sli
     for generator in [
         r#"{"kind":"particles"}"#,
         r#"{"kind":"graph","patch":"builtin/logo-rain"}"#,
+        r#"{"kind":"animatedText","motion":"rain"}"#,
     ] {
         let (mut project, _, clip) = strobe();
         project.vj.layers[0].clips[0].generator = Some(serde_json::from_str(generator).unwrap());
@@ -1951,4 +1952,37 @@ fn the_transport_of_a_clip_made_of_particles_should_have_no_strip_nor_random_sli
         use xhape_project::vj::Direction::{Forward, Pause, Reverse};
         assert_eq!(picked, [Some(Reverse), Some(Pause), Some(Forward), None]);
     }
+}
+
+#[test]
+fn a_text_that_rains_should_show_the_settings_of_the_rain_and_not_those_of_its_place() {
+    let (mut project, _, clip) = strobe();
+    let mut shown = |motion: &str| {
+        project.vj.layers[0].clips[0].generator = Some(
+            serde_json::from_value(serde_json::json!({ "kind": "animatedText", "motion": motion }))
+                .unwrap(),
+        );
+        let focus = Focus {
+            clip: Some(&clip),
+            layer: None,
+        };
+        let rows = of(&project, &State::default(), &focus);
+        let has = |name: &str| {
+            rows.iter()
+                .any(|row| row.id == format!("{clip}/generator/{name}"))
+        };
+        let rain = ["density", "turnsY", "thickness", "light"].map(has);
+        let place = [
+            "enter",
+            "exit",
+            "order",
+            "transition",
+            "positionX",
+            "rotation",
+        ]
+        .map(has);
+        (rain, place, has("by") && has("size"))
+    };
+    assert_eq!(shown("rain"), ([true; 4], [false; 6], true));
+    assert_eq!(shown("wave"), ([false; 4], [true; 6], true));
 }

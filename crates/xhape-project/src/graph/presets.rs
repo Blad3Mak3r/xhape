@@ -1,6 +1,8 @@
 use std::f32::consts::TAU;
 use std::sync::LazyLock;
 
+use crate::generator::TextRain;
+
 use super::{Control, Edge, ExposedInput, Node, NodeKind, Patch, PatchKind};
 
 pub fn generator_presets() -> &'static [Patch] {
@@ -734,13 +736,16 @@ fn feedback_tunnel() -> Patch {
     }
 }
 
+/// How long a loop of the rain of Logo Rain and of an animated text is.
+pub const RAIN_SECONDS: f32 = 20.0;
+
 /// Copies of one picture falling; each clip picks its own (`Generator::Graph::media`).
 fn logo_rain() -> Patch {
     use NodeKind::*;
     let mut patch = cycling(
         "builtin/logo-rain",
         "Logo Rain",
-        20.0,
+        RAIN_SECONDS,
         vec![
             node("logo", Media, 256.0, 245.0, &[]),
             node(
@@ -789,6 +794,44 @@ fn logo_rain() -> Patch {
         number("thickness", "Thickness", 0.0, 1.0),
         number("light", "Light", 0.0, 1.0),
     ];
+    patch
+}
+
+/// The Media node of [`text_rain`].
+pub const RAIN_PICTURE: &str = "logo";
+
+/// The graph that rains an animated text: Logo Rain, whose Media node [`RAIN_PICTURE`] shows a sheet of `columns` by
+/// `rows` pictures as big as `size` says.
+pub fn text_rain((columns, rows): (u32, u32), size: f32, rain: TextRain) -> Patch {
+    static BASE: LazyLock<Patch> = LazyLock::new(|| {
+        let mut patch = logo_rain();
+        patch.id = "text-rain".into();
+        // An exposed input is a value given to the shader; another would be written in it, and every change of the
+        // sheet would make it again.
+        for input in ["columns", "rows"] {
+            patch.exposed.push(ExposedInput {
+                node: "output".into(),
+                input: input.into(),
+                name: input.into(),
+                control: Control::Number {
+                    min: 1.0,
+                    max: 32.0,
+                },
+            });
+        }
+        patch
+    });
+    let mut patch = BASE.clone();
+    if let Some(node) = patch.nodes.iter_mut().find(|node| node.id == "output") {
+        let sheet = [
+            ("columns", columns as f32),
+            ("rows", rows as f32),
+            ("size", size),
+        ];
+        for (name, value) in sheet.into_iter().chain(rain.numbers()) {
+            node.values.insert(name.into(), value);
+        }
+    }
     patch
 }
 

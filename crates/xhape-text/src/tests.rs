@@ -407,3 +407,45 @@ fn a_part_should_move_fade_and_change_colour_by_itself() {
     });
     assert!(none.iter().skip(3).step_by(4).all(|&a| a == 0));
 }
+
+#[test]
+fn a_sheet_should_hold_each_different_part_whole_in_a_cell_of_its_own() {
+    let size = (320, 180);
+    for (text, by, parts) in [
+        ("banana", Part::Letter, 3),
+        ("one two one", Part::Word, 2),
+        ("one two\n\nthree", Part::Line, 2),
+        ("one two\nthree", Part::Block, 1),
+        // More than a sheet holds of the first, and one far wider than high.
+        ("a bc def ghij klmno pqrstu", Part::Word, 6),
+        ("a very very long line of text in a sheet", Part::Block, 1),
+    ] {
+        let sheet = sheet(&block(text), by, size).unwrap();
+        let cells = (sheet.columns * sheet.rows) as usize;
+        assert!(cells >= parts, "{text}");
+        assert_eq!(sheet.rgba.len(), 320 * 180 * 4);
+        let (wide, tall) = (320.0 / sheet.columns as f32, 180.0 / sheet.rows as f32);
+        let mut looks = std::collections::HashSet::new();
+        for cell in 0..cells {
+            let (column, row) = (cell as u32 % sheet.columns, cell as u32 / sheet.columns);
+            let (left, top) = (column as f32 * wide, row as f32 * tall);
+            let mut ink = 0;
+            for y in top.ceil() as usize..(top + tall) as usize {
+                for x in left.ceil() as usize..(left + wide) as usize {
+                    let alpha = sheet.rgba[(y * 320 + x) * 4 + 3];
+                    let edge = (x as f32 - left).min(left + wide - 1.0 - x as f32) < 1.0
+                        || (y as f32 - top).min(top + tall - 1.0 - y as f32) < 1.0;
+                    assert!(!edge || alpha == 0, "{text}: cell {cell} reaches its edge");
+                    ink += usize::from(alpha > 127);
+                }
+            }
+            assert!(ink > 0, "{text}: cell {cell} is empty");
+            looks.insert(ink);
+        }
+        assert!(looks.len() >= parts.min(2), "{text}");
+    }
+    assert!(sheet(&block(" \n "), Part::Letter, size).is_none());
+    let all: String = ('!'..='~').collect();
+    let full = sheet(&block(&all), Part::Letter, size).unwrap();
+    assert!(full.columns * full.rows >= 64);
+}
