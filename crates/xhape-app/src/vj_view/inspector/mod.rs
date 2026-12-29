@@ -9,6 +9,7 @@ use std::path::PathBuf;
 use std::rc::Rc;
 
 use crate::luts::LutFile;
+use xhape_project::mapping::VideoScreen;
 use xhape_project::vj::{MasterColour, Scope, VjOp, followed, reference};
 use xhape_project::vj_mapping::Target;
 use xhape_project::vj_modulation::Curve;
@@ -157,6 +158,8 @@ pub struct State {
     pub heavy: HashSet<String>,
     /// The cameras a Live input can show, as `(name, label)`, listed when one is selected.
     pub cameras: Vec<(String, String)>,
+    /// The screens of the output, whose slices an outline or a chaser can choose.
+    pub screens: Vec<VideoScreen>,
     /// The files of the LUT library, listed while a LUT effect is shown.
     pub luts: Vec<LutFile>,
 }
@@ -571,6 +574,8 @@ pub enum Control {
     Menu {
         title: Word,
         items: Vec<MenuItem>,
+        /// Whether the items are ticks, several at once: the list stays open while they are pressed.
+        ticks: bool,
     },
 }
 
