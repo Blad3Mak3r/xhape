@@ -1,5 +1,6 @@
 //! The log file and the diagnostics the user can reach from the Help menu.
 
+pub mod crash;
 mod logger;
 
 use std::fs::{self, File};
@@ -18,15 +19,19 @@ use xhape_engine::devices;
 use xhape_engine::output::OutputInfo;
 
 /// Starts the log file in `dir` and writes the first line. When the log folder cannot be used the
-/// app goes on without a log: a show must not fail to start because of it.
+/// app goes on without a log: a show must not fail to start because of it. A session that was
+/// interrupted is found here, and this one is watched from now on (see [`crash`]).
 pub fn start(dir: &Path) {
     match logger::init(dir) {
-        Ok(()) => log::info!(
-            "xhape {} started on {} {}",
-            env!("CARGO_PKG_VERSION"),
-            std::env::consts::OS,
-            std::env::consts::ARCH
-        ),
+        Ok(()) => {
+            log::info!(
+                "xhape {} started on {} {}",
+                env!("CARGO_PKG_VERSION"),
+                std::env::consts::OS,
+                std::env::consts::ARCH
+            );
+            crash::start(dir);
+        }
         Err(err) => eprintln!("xhape: no log file, {err}"),
     }
 }

@@ -19,7 +19,7 @@ impl VideoOutput {
         }
     }
 
-    /// Reopens only when the connected display or fullscreen mode changes.
+    /// Reopens only when the connected display or fullscreen mode changes, or its thread broke down.
     pub(super) fn apply(
         self: &Arc<Self>,
         app: &App,
@@ -37,6 +37,7 @@ impl VideoOutput {
             if let Some(live) = live.as_mut()
                 && display.id == live.display
                 && fullscreen == live.fullscreen
+                && !live.broken()
             {
                 if live.name != route.name {
                     if let Surface::Window(window) = &live.surface {
@@ -364,6 +365,9 @@ impl VideoOutput {
             .as_ref()
             .filter(|live| !live.stop.load(Ordering::Relaxed))
             .map_or((false, None), |live| {
+                if live.broken() {
+                    return (false, Some("the output stopped: its drawing failed".into()));
+                }
                 let error = live
                     .gpu_errors
                     .lock()

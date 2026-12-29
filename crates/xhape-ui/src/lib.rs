@@ -35,6 +35,8 @@ slint::include_modules!();
 
 /// Ends the process, with what matters already closed and saved.
 pub fn end() -> ! {
+    // First: what fails while the libraries close is no loss to the user.
+    xhape_app::diagnostics::crash::ended();
     xhape_app::vj_view::sketch::stop();
     log::logger().flush();
     // Windows ends the other threads first and then tells every library, NDI's and the graphics card's among
