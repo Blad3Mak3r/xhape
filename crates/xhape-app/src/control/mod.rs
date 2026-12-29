@@ -141,6 +141,8 @@ pub struct ControlPrefs {
     pub virtual_port: bool,
 }
 
+// On Windows alone, `virtual_port` is what a derive would give.
+#[allow(clippy::derivable_impls)]
 impl Default for ControlPrefs {
     fn default() -> Self {
         Self {

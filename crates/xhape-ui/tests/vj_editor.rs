@@ -268,7 +268,7 @@ fn a_key_is_mapped_to_a_clip() {
         let state = e.window().global::<MapState>();
         state.invoke_mark_tag("clipLaunch".into(), clip, false)
     };
-    let mapping = |e: &VjEditor| e.window().global::<MapState>().get_on();
+    let mapping = |e: &Rc<VjEditor>| e.window().global::<MapState>().get_on();
     press(&[Key::Control, Key::Shift], "k");
     until("map mode is on", mapping);
     ui(|e| {
