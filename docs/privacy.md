@@ -19,7 +19,7 @@ Xhape does not include an analytics service or automatically upload diagnostic l
 
 ## Logs and diagnostics
 
-Xhape writes rotating logs on the computer to help diagnose problems. Logs may include project and media paths, device names, errors, transport activity, and app and system information. Rotated logs older than 14 days are removed at startup; current logs and other files can remain longer. Help > Export diagnostics creates a local ZIP containing logs and a system and device report. Xhape does not send this ZIP automatically: review it before choosing to share it. See [Logging and diagnostics](https://xhape.app/docs/diagnostics) for locations and contents.
+Xhape writes rotating logs on the computer to help diagnose problems. Logs may include project and media paths, device names, errors, transport activity, and app and system information. Rotated logs older than 14 days are removed at startup; current logs and other files can remain longer. Help > Export diagnostics creates a local ZIP containing logs and a system and device report. Xhape does not send this ZIP automatically: review it before choosing to share it. After it closes unexpectedly, Xhape offers to save the same ZIP and to open a form on GitHub in your browser, with the version, the system and the names of the libraries that failed filled in; nothing is sent until you submit the form, which is public. See [Logging and diagnostics](https://xhape.app/docs/diagnostics) for locations and contents.
 
 ## Your choices and contact
 

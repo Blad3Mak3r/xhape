@@ -1,11 +1,24 @@
 //! What the welcome window lists, from what `xhape_app` answers: the rows of its models.
 
 use slint::{ModelRc, SharedString, VecModel};
+use xhape_app::diagnostics::crash::{Crash, Culprit};
 use xhape_app::recents::RecentShow;
 use xhape_project::vj_presets::TemplateInfo;
 use xhape_project::{FrameRate, ProjectMode, recovery::Summary};
 
-use crate::{RecentRow, RecoveryRow, TemplateRow};
+use crate::{CrashKind, RecentRow, RecoveryRow, TemplateRow, WelcomeWindow};
+
+/// Tells of the session that was interrupted, and what failed.
+pub fn set_crash(window: &WelcomeWindow, crash: &Crash) {
+    let (kind, part) = match &crash.culprit {
+        Culprit::Driver(part) => (CrashKind::Driver, part.as_str()),
+        Culprit::Ffmpeg(part) => (CrashKind::Ffmpeg, part.as_str()),
+        Culprit::Xhape => (CrashKind::Xhape, ""),
+        Culprit::Unknown => (CrashKind::Unknown, ""),
+    };
+    window.set_crash_kind(kind);
+    window.set_crash_part(part.into());
+}
 
 /// Up to three initials from the whitespace- and camelCase-delimited words of a show's name.
 pub fn initials(name: &str) -> String {

@@ -128,6 +128,10 @@ pub enum PlayerState {
     Failed,
 }
 
+// Tests always unwind, so only this notices a profile that would close the app instead of reopening the file.
+#[cfg(not(panic = "unwind"))]
+compile_error!("a decoder that panics must not close the app: build with panic = \"unwind\"");
+
 /// How many times a file is opened again after decoding it panicked.
 const REOPENS: usize = 3;
 

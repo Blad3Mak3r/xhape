@@ -145,7 +145,6 @@ pub fn init(dir: &Path) -> io::Result<()> {
     .map_err(io::Error::other)?;
     log::set_max_level(level.max(LevelFilter::Warn));
 
-    // `panic = "abort"` in release still runs the hook first.
     let previous = std::panic::take_hook();
     std::panic::set_hook(Box::new(move |info| {
         log::error!("panic: {info}");
@@ -154,7 +153,7 @@ pub fn init(dir: &Path) -> io::Result<()> {
     Ok(())
 }
 
-fn now_millis() -> u64 {
+pub(super) fn now_millis() -> u64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_or(0, |since| since.as_millis() as u64)

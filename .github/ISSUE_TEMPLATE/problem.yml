@@ -1,0 +1,61 @@
+name: Report a problem
+description: Xhape closed by itself, or something does not work as it should.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thank you for telling us. You can write in English or in Spanish. *Puedes escribir en español.*
+
+        This page is public: leave out anything private.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: What you were doing, what you expected and what you saw.
+      placeholder: I launched a clip on the second layer and Xhape closed.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Can you make it happen again?
+      description: If you can, say how, step by step. If it happened once, say so.
+      placeholder: |
+        1. Open the show
+        2. Launch the clip
+        3. ...
+  - type: textarea
+    id: report
+    attributes:
+      label: Report and pictures
+      description: |
+        Drag here the zip that Xhape saves with **Help > Export diagnostics…** (or **Save report…**, after it closes by itself), and pictures or a video if they help.
+        The zip has the names and folders of your files. If you would rather not share it, leave this empty.
+  - type: input
+    id: version
+    attributes:
+      label: Xhape version
+      description: Xhape fills this in. It is also in Help > About.
+      placeholder: "0.14.1"
+    validations:
+      required: true
+  - type: input
+    id: system
+    attributes:
+      label: System
+      placeholder: Windows 11
+    validations:
+      required: true
+  - type: input
+    id: graphics
+    attributes:
+      label: Graphics card
+      description: Only if you know it.
+      placeholder: NVIDIA RTX 4080
+  - type: textarea
+    id: cause
+    attributes:
+      label: Details of the crash
+      description: Xhape fills this in after it closes by itself. Leave it as it is.
+      render: text

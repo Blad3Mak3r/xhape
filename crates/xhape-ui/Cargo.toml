@@ -25,6 +25,7 @@ xhape-render = { path = "../xhape-render" }
 log = "0.4"
 # Links open in the system browser, shows are picked and saved with the native dialogs.
 open = "5"
+url = "2.5"
 rfd = { version = "0.18", default-features = false }
 # Looks for a release in the `latest.json` of the GitHub Release and installs it (K2).
 cargo-packager-updater = "0.2"
@@ -47,7 +48,6 @@ slint = { version = "~1.19", default-features = false, features = ["renderer-fem
 rfd = { version = "0.18", default-features = false, features = ["gtk3"] }
 x11rb = "0.14"
 wayland-client = { version = "0.31.15", features = ["system", "dlopen"] }
-url = "2.5"
 
 [target.'cfg(target_os = "windows")'.dependencies]
 windows-sys = { version = "0.61", features = ["Win32_Graphics_Gdi", "Win32_System_Threading", "Win32_UI_WindowsAndMessaging"] }

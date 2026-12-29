@@ -13642,3 +13642,47 @@ msgstr "La edición está bloqueada. Mantén pulsado el candado de la rejilla pa
 msgctxt "show.error.pasteLayers"
 msgid "The copied clips need more layers than the grid has."
 msgstr "Los clips copiados necesitan más capas de las que tiene la rejilla."
+
+msgctxt "crash.title"
+msgid "Xhape closed unexpectedly"
+msgstr "Xhape se cerró de forma inesperada"
+
+msgctxt "crash.driver"
+msgid "The graphics driver failed ({0}). Updating the driver of the graphics card may solve it."
+msgstr "Ha fallado el controlador gráfico ({0}). Puede que se arregle actualizando el controlador de la tarjeta gráfica."
+
+msgctxt "crash.ffmpeg"
+msgid "The video decoder failed ({0}). One of the videos of the show may be damaged."
+msgstr "Ha fallado el decodificador de vídeo ({0}). Puede que alguno de los vídeos del show esté dañado."
+
+msgctxt "crash.xhape"
+msgid "Something failed inside Xhape."
+msgstr "Ha fallado algo dentro de Xhape."
+
+msgctxt "crash.unknown"
+msgid "The last session did not end as it should, and there is no record of why. The computer may have been turned off with Xhape open."
+msgstr "La última sesión no terminó como debía y no consta el motivo. Puede que el ordenador se apagara con Xhape abierto."
+
+msgctxt "crash.note"
+msgid "To report it, save the report and attach it to the form on GitHub. What you send there is public, and the report has the names and folders of your files."
+msgstr "Para informar del fallo, guarda el informe y adjúntalo en el formulario de GitHub. Lo que envíes allí es público, y el informe contiene los nombres y las carpetas de tus archivos."
+
+msgctxt "crash.notSaved"
+msgid "The report could not be saved. Try another folder."
+msgstr "No se pudo guardar el informe. Prueba en otra carpeta."
+
+msgctxt "crash.saved"
+msgid "Report saved: {0}"
+msgstr "Informe guardado: {0}"
+
+msgctxt "crash.save"
+msgid "Save report…"
+msgstr "Guardar informe…"
+
+msgctxt "crash.report"
+msgid "Report on GitHub"
+msgstr "Informar en GitHub"
+
+msgctxt "crash.dismiss"
+msgid "Dismiss"
+msgstr "Descartar"
