@@ -1312,6 +1312,7 @@ mod tests {
             slot: None,
             asset: "v1".into(),
             audio_removed: false,
+            keep_pitch: false,
             generator: None,
             name: None,
             playback,

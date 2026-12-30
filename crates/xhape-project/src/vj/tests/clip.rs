@@ -638,3 +638,25 @@ fn removing_audio_is_per_clip_reversible_and_saved() {
             .is_none()
     );
 }
+
+#[test]
+fn keeping_the_pitch_is_saved_and_only_for_a_clip_of_a_file() {
+    let (mut project, mut new_id) = vj_project();
+    place(&mut project, "g1", "g5", &mut new_id);
+    let clip = project.vj.layers[0].clips[0].clone();
+    assert!(!clip.keep_pitch);
+    let absent = serde_json::to_value(&clip).unwrap();
+    assert!(absent.get("keepPitch").is_none());
+    let on = VjOp::ClipKeepPitch {
+        clip: clip.id.clone(),
+        on: true,
+    };
+    run(&mut project, on.clone(), &mut new_id);
+    let json = serde_json::to_value(&project.vj.layers[0].clips[0]).unwrap();
+    assert_eq!(json["keepPitch"], true);
+    assert!(serde_json::from_value::<Clip>(json).unwrap().keep_pitch);
+    project.vj.layers[0].clips[0].generator = Some(Generator::Bars);
+    project.vj.layers[0].clips[0].asset.clear();
+    run(&mut project, on, &mut new_id);
+    assert!(!project.vj.layers[0].clips[0].keep_pitch);
+}

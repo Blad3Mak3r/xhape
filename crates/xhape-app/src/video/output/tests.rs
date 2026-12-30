@@ -67,6 +67,7 @@ fn clip(id: &str) -> Clip {
         slot: None,
         asset: "v1".into(),
         audio_removed: false,
+        keep_pitch: false,
         ignore_column: false,
         transition: None,
         timecode: None,

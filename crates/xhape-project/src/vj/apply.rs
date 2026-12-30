@@ -357,6 +357,11 @@ pub fn apply(project: &mut Project, op: VjOp, mut new_id: impl FnMut() -> String
         VjOp::ClipSpeed { clip, value } => {
             vj.clip_mut(&clip)?.speed = within(value, MIN_SPEED, MAX_SPEED)?;
         }
+        VjOp::ClipKeepPitch { clip, on } => {
+            let clip = vj.clip_mut(&clip)?;
+            // It can reach several clips at once, and a generator plays no file.
+            clip.keep_pitch = on && clip.generator.is_none();
+        }
         VjOp::ClipDuration { clip, value } => {
             vj.clip_mut(&clip)?.duration = within(value, MIN_DURATION, MAX_DURATION)?;
         }

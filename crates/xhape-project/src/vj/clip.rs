@@ -47,6 +47,9 @@ pub struct Clip {
     /// [`MIN_SPEED`] to [`MAX_SPEED`]. Absent is 1.
     #[serde(default = "full", skip_serializing_if = "is_full")]
     pub speed: f32,
+    /// The clip's sound keeps its pitch whatever pace it plays at, instead of following it.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub keep_pitch: bool,
     /// How long a still image or a generator lasts, in seconds, from [`MIN_DURATION`] to
     /// [`MAX_DURATION`]: the length its transport (region, cues, loop, once, tempo) runs over, as
     /// a video's file does for a video, which ignores it. A countdown lasts the time it counts, as long as that is.
@@ -382,6 +385,7 @@ pub(crate) fn new_clip(id: String, asset: String, generator: Option<Generator>) 
         timecode: None,
         thumbnail: None,
         speed: 1.0,
+        keep_pitch: false,
         duration: DEFAULT_DURATION,
         direction: Direction::Forward,
         tempo: Tempo::Free,
