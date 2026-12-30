@@ -7,7 +7,8 @@ name: Release
 #   build    packages the installers with cargo-packager on Windows (NSIS) and Linux (DEB, RPM,
 #            AppImage) and signs the two the updater installs (NSIS, AppImage).
 #   tests    runs the whole CI (ci.yml) on that commit, beside the builds.
-#   release  uploads the installers, their signatures and latest.json to a draft Release.
+#   changelog writes the notes with GitHub Copilot. If it cannot, the Release has only GitHub's list of pull requests.
+#   release  uploads the installers, their signatures and latest.json to a draft Release with those notes.
 #   publish  once the tests passed and every platform built: moves main to the version commit, publishes the Release
 #            (which creates the tag vX.Y.Z) and deletes the temporary branch.
 #
@@ -173,9 +174,56 @@ jobs:
           path: release-files/*
           if-no-files-found: error
 
+  # A job of its own, without write access: it runs Copilot on text that anyone who opens a pull request can write.
+  # It waits for the tests and the builds, so a release that fails spends no Copilot credits.
+  changelog:
+    name: Changelog
+    needs: [prepare, tests, build]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.prepare.outputs.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+
+      # Never stops a release: without an answer the file is empty.
+      - name: Write the notes with Copilot
+        timeout-minutes: 10
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          COPILOT_GITHUB_TOKEN: ${{ secrets.COPILOT_GITHUB_TOKEN }}
+        run: |
+          : > changelog.md
+          if [ -z "$COPILOT_GITHUB_TOKEN" ]; then
+            echo "::warning::No COPILOT_GITHUB_TOKEN secret: the Release has only the list of pull requests. See docs/releasing.md."
+            exit 0
+          fi
+          if env -u GH_TOKEN -u COPILOT_GITHUB_TOKEN npm install --global @github/copilot@1.0.129 && node scripts/changelog.mjs > notes.md; then
+            mv notes.md changelog.md
+            cat changelog.md >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "::warning::Copilot did not write the notes: the Release has only the list of pull requests."
+          fi
+
+      # Not named release-*, which the next job takes as installers.
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: changelog
+          path: changelog.md
+          if-no-files-found: error
+
   release:
     name: Draft Release v${{ inputs.version }}
-    needs: [prepare, tests, build]
+    needs: [prepare, tests, build, changelog]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -196,6 +244,10 @@ jobs:
           pattern: release-*
           path: release-files
           merge-multiple: true
+
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: changelog
 
       # latest.json lists only what the updater installs; the deb and rpm are updated by the package manager.
       - name: Write latest.json
@@ -224,11 +276,12 @@ jobs:
             test -s "release-files/$file" || { echo "::error::Empty asset: $file"; exit 1; }
           done
 
+          # A draft that exists keeps its notes, which may have been edited by hand.
           if ! gh release view "$TAG" >/dev/null 2>&1; then
             prerelease=()
             if [ "${{ inputs.prerelease }}" = true ]; then prerelease=(--prerelease); fi
             gh release create "$TAG" --draft --target "$SHA" --title "Xhape $TAG" \
-              --generate-notes "${prerelease[@]}"
+              --notes-file changelog.md --generate-notes "${prerelease[@]}"
           fi
           gh release upload "$TAG" --clobber release-files/*
           # --clobber leaves unrelated assets on a reused draft. Block publication if any remain.
@@ -259,9 +312,9 @@ jobs:
           fi
           git push origin "$SHA:refs/heads/main"
 
-      # Publishing creates the tag at the version commit.
+      # Publishing creates the tag at the version commit; a reused draft still points to the commit of its first run.
       - name: Publish the Release
-        run: gh release edit "$TAG" --draft=false
+        run: gh release edit "$TAG" --target "$SHA" --draft=false
 
       - name: Delete the release branch
         run: git push origin --delete "$BRANCH"

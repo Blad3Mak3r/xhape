@@ -22,6 +22,9 @@ The updater only installs files signed with the project's key. The public half i
 3. The release workflow pushes the version commit to `main` with the workflow token, so `main` must allow that (no
    branch protection that requires a pull request for everyone, or an exception for GitHub Actions). The workflow also
    needs Settings > Actions > General > Workflow permissions set to *Read and write*.
+4. For the changelog, add the secret `COPILOT_GITHUB_TOKEN`: a [fine-grained personal access token](https://github.com/settings/personal-access-tokens/new)
+   whose resource owner is your own account, with *Public repositories* access and only the account permission **Copilot Requests**.
+   It spends the credits of that account's Copilot plan; Copilot Free is enough to sign in. The token expires on the date you choose: replace the secret then.
 
 ## Publishing a version
 
@@ -40,14 +43,21 @@ The workflow then:
 2. **Build** on Windows and Linux, from that commit: cargo-packager makes the NSIS installer, the deb and the AppImage, `cargo-generate-rpm` the rpm, and the two the updater installs (NSIS, AppImage) are signed.
 3. **Tests**: at the same time, the whole CI (`ci.yml`) on that commit: format, scripts, security advisories, public site, and Clippy and the tests on
    Windows and Linux.
-4. **Release**: when the tests passed and both builds worked, uploads the files and `latest.json` to a *draft* Release.
-5. **Publish**: moves `main` to the version commit, publishes the Release (this creates the tag
+4. **Changelog**: when the tests passed and both builds worked, GitHub Copilot writes the notes from the titles and descriptions of the pull requests merged since the
+   previous tag (`scripts/changelog.mjs`, where its instructions are).
+5. **Release**: uploads the files and `latest.json` to a *draft* Release with those notes, followed by GitHub's own list of pull requests.
+6. **Publish**: moves `main` to the version commit, publishes the Release (this creates the tag
    `vX.Y.Z`) and deletes `release/vX.Y.Z`.
 
 If a test or a build fails, nothing is uploaded and `main` is as it was. When the cause is outside Xhape (a runner or a download that failed), **Re-run failed
 jobs** goes on from there. Otherwise fix the cause and run the workflow again with the same version: the branch is
 replaced and the draft Release is reused. If `main` got new commits while the builds ran, `publish` refuses to move it;
 run the workflow again to build on top of them.
+
+The changelog never stops a release: without the secret, without Copilot credits or without a usable answer, the run shows a warning and the
+Release has only the list of pull requests. Nobody reviews the text before it is published, so read it afterwards and correct it with *Edit release*.
+A draft that already exists for the version keeps its notes: to publish your own, make a draft Release with the tag `vX.Y.Z` and no files before running
+the workflow; to have them written again after a failed run, delete the draft.
 
 The security advisories are those of [RustSec](https://rustsec.org) for the crates in `Cargo.lock` (`cargo deny check advisories`). A new one can stop a release
 that changed no dependency: update the crate with `cargo update -p <crate>` or, when there is no fixed version yet, name the advisory in
