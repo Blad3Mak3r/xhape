@@ -212,6 +212,7 @@ impl Sound {
                 length: Duration::ZERO,
                 gain,
                 ramp: None,
+                keep_pitch: false,
                 watch: 0,
             });
         }
@@ -246,6 +247,7 @@ impl Sound {
             length: Duration::from_secs_f64(length),
             gain,
             ramp: None,
+            keep_pitch: clip.keep_pitch,
             watch: 0,
         })
     }
@@ -369,6 +371,15 @@ mod tests {
         assert!(app.vj_sound().build().voices.is_empty());
         edit(&app, removed(false));
         assert_eq!(heard(&app).len(), 1);
+    }
+
+    #[test]
+    fn a_clip_should_keep_its_pitch_only_when_it_is_asked_to() {
+        let (_dir, app) = vj_app();
+        let clip = playing(&app);
+        assert!(!heard(&app)[0].keep_pitch);
+        edit(&app, VjOp::ClipKeepPitch { clip, on: true });
+        assert!(heard(&app)[0].keep_pitch);
     }
 
     #[test]
