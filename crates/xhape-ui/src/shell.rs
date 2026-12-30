@@ -536,6 +536,7 @@ impl Shell {
         let monitor = self.current_monitor();
         let welcome = WelcomeWindow::new().map_err(|err| err.to_string())?;
         crate::apply_theme!(welcome);
+        crate::apply_menu_nav!(welcome);
         welcome.set_version(concat!("v", env!("CARGO_PKG_VERSION")).into());
         let shell = Rc::downgrade(self);
         // Each callback of the window is a method of the shell, found through a weak reference.
@@ -666,7 +667,7 @@ impl Shell {
             },
             |shell, (recents, recoveries, templates, pending, now)| {
                 if let Some(window) = &shell.windows.borrow().welcome {
-                    window.set_recents(welcome::recent_model(&recents, now));
+                    welcome::set_recents(window, &recents, now);
                     window.set_recoveries(welcome::recovery_model(&recoveries));
                     window.set_templates(welcome::template_model(&templates));
                     window.set_pending_name(pending.unwrap_or_default().into());

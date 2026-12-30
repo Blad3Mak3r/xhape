@@ -73,12 +73,6 @@ fn recent(name: &str, path: &str, vj: bool, state: i32, age: (i32, i32)) -> Rece
     RecentRow {
         path: path.into(),
         name: name.into(),
-        initials: name
-            .split_whitespace()
-            .filter_map(|word| word.chars().next())
-            .collect::<String>()
-            .to_uppercase()
-            .into(),
         vj,
         state,
         rate: 1,
@@ -169,10 +163,13 @@ fn the_windows_of_u5_should_draw() {
 
     let welcome = WelcomeWindow::new().unwrap();
     welcome.set_recents(recents());
-    let normal = shoot(&welcome, 1100, 860, "u5-welcome.png");
-    let compact = shoot(&welcome, 760, 520, "u5-welcome-compact.png");
+    welcome.set_mixed(true);
+    let normal = shoot(&welcome, 960, 640, "u5-welcome.png");
+    let compact = shoot(&welcome, 760, 480, "u5-welcome-compact.png");
     assert!(differ(&normal, &compact));
-    shoot(&welcome, 640, 420, "u5-welcome-narrow.png");
+    language::select(Some(Locale::Es));
+    shoot(&welcome, 960, 640, "u5-welcome-es.png");
+    language::select(None);
 
     welcome.set_recoveries(recoveries());
     welcome.set_pending_name("Encore.xhape".into());
@@ -182,32 +179,32 @@ fn the_windows_of_u5_should_draw() {
         layers: 4,
         columns: 8,
     }]));
-    shoot(&welcome, 1100, 860, "u5-welcome-recovery.png");
+    shoot(&welcome, 960, 640, "u5-welcome-recovery.png");
     welcome.set_asking_discard_id("a".into());
     welcome.set_asking_discard_name("Opening night".into());
-    shoot(&welcome, 1100, 860, "u5-recovery-discard.png");
-    shoot(&welcome, 760, 520, "u5-recovery-discard-compact.png");
+    shoot(&welcome, 960, 640, "u5-recovery-discard.png");
+    shoot(&welcome, 760, 480, "u5-recovery-discard-compact.png");
     welcome.set_asking_discard_id("".into());
     welcome.set_asking_delete_path("/shows/club-visuals.xhape".into());
     welcome.set_asking_delete_name("Club visuals".into());
-    shoot(&welcome, 1100, 860, "u5-delete-show.png");
+    shoot(&welcome, 960, 640, "u5-delete-show.png");
     welcome.set_asking_delete_path("".into());
     welcome.set_filter(2);
-    shoot(&welcome, 1100, 860, "u5-welcome-vj-filter.png");
+    shoot(&welcome, 960, 640, "u5-welcome-vj-filter.png");
 
     let crashed = WelcomeWindow::new().unwrap();
     crashed.set_recents(recents());
     crashed.set_crash_kind(CrashKind::Ffmpeg);
     crashed.set_crash_part("avcodec-62.dll".into());
     crashed.set_report_path("/home/ana/xhape-diagnostics.zip".into());
-    let told = shoot(&crashed, 760, 520, "u5-welcome-crash.png");
+    let told = shoot(&crashed, 760, 480, "u5-welcome-crash.png");
     assert!(differ(&compact, &told), "a crash is told");
     language::select(Some(Locale::Es));
-    shoot(&crashed, 640, 420, "u5-welcome-crash-es-narrow.png");
+    shoot(&crashed, 760, 640, "u5-welcome-crash-es.png");
     language::select(None);
 
     let empty = WelcomeWindow::new().unwrap();
-    shoot(&empty, 1100, 860, "u5-welcome-empty.png");
+    shoot(&empty, 960, 640, "u5-welcome-empty.png");
 
     let about_host = EditorWindow::new().unwrap();
     let about = about_host.global::<AboutState>();

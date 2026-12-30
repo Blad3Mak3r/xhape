@@ -20,30 +20,6 @@ pub fn set_crash(window: &WelcomeWindow, crash: &Crash) {
     window.set_crash_part(part.into());
 }
 
-/// Up to three initials from the whitespace- and camelCase-delimited words of a show's name.
-pub fn initials(name: &str) -> String {
-    let mut words: Vec<char> = Vec::new();
-    let mut previous: Option<char> = None;
-    let mut start = true;
-    for c in name.trim().chars() {
-        if c.is_whitespace() {
-            start = true;
-        } else {
-            let camel = previous.is_some_and(|p| p.is_lowercase()) && c.is_uppercase();
-            if start || camel {
-                words.push(c);
-            }
-            start = false;
-        }
-        previous = Some(c);
-    }
-    words
-        .into_iter()
-        .take(3)
-        .flat_map(char::to_uppercase)
-        .collect()
-}
-
 /// How long ago `opened_at` was, as the unit the row words (0 now, 1 minutes, 2 hours, 3 days) and its count.
 pub fn age(opened_at: u64, now: u64) -> (i32, i32) {
     let seconds = now.saturating_sub(opened_at);
@@ -80,7 +56,6 @@ pub fn recent_row(show: &RecentShow, now: u64) -> RecentRow {
     let (age_unit, age) = age(show.opened_at, now);
     let mut row = RecentRow {
         path: path.into(),
-        initials: initials(&name).into(),
         name: name.into(),
         vj: false,
         state: match (&show.meta, show.exists) {
@@ -107,10 +82,18 @@ pub fn recent_row(show: &RecentShow, now: u64) -> RecentRow {
     row
 }
 
-pub fn recent_model(shows: &[RecentShow], now: u64) -> ModelRc<RecentRow> {
-    ModelRc::new(VecModel::from_iter(
+/// Lists the recent shows, and whether there are both kinds to filter.
+pub fn set_recents(window: &WelcomeWindow, shows: &[RecentShow], now: u64) {
+    let has = |mode| {
+        shows
+            .iter()
+            .filter_map(|show| show.meta.as_ref())
+            .any(|meta| meta.mode == mode)
+    };
+    window.set_mixed(has(ProjectMode::Timeline) && has(ProjectMode::Vj));
+    window.set_recents(ModelRc::new(VecModel::from_iter(
         shows.iter().map(|show| recent_row(show, now)),
-    ))
+    )));
 }
 
 /// The row of a recovery copy: the day and minute it was saved, as the record words it.
@@ -152,15 +135,6 @@ pub fn template_model(templates: &[TemplateInfo]) -> ModelRc<TemplateRow> {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn initials_should_take_the_first_letters_of_up_to_three_words() {
-        assert_eq!(initials("Opening night"), "ON");
-        assert_eq!(initials("  summer tour 2026 final "), "ST2");
-        assert_eq!(initials("OpeningNight"), "ON");
-        assert_eq!(initials("ABC"), "A");
-        assert_eq!(initials(""), "");
-    }
 
     #[test]
     fn age_should_use_the_largest_whole_unit() {

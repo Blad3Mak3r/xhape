@@ -7035,13 +7035,17 @@ msgctxt "welcome.forget"
 msgid "Remove from list"
 msgstr "Quitar de la lista"
 
-msgctxt "welcome.forgetName"
-msgid "Remove {0} from the list"
-msgstr "Quitar {0} de la lista"
+msgctxt "welcome.more"
+msgid "Options for {0}"
+msgstr "Opciones de {0}"
 
-msgctxt "welcome.delete"
-msgid "Delete {0}…"
-msgstr "Eliminar {0}…"
+msgctxt "welcome.menu.open"
+msgid "Open"
+msgstr "Abrir"
+
+msgctxt "welcome.menu.delete"
+msgid "Delete file…"
+msgstr "Eliminar archivo…"
 
 msgctxt "welcome.openName"
 msgid "Open {0}"

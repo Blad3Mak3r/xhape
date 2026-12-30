@@ -169,6 +169,118 @@ fn an_update_found_should_ask_in_the_launcher() {
     assert_eq!(count("Opening “Tour”"), 1);
 }
 
+#[test]
+fn the_recent_shows_should_filter_by_kind_and_leave_the_list_from_their_menu() {
+    use std::{cell::RefCell, path::PathBuf, rc::Rc};
+    use xhape_app::recents::RecentShow;
+    use xhape_project::{FrameRate, ProjectMeta, ProjectMode};
+    i_slint_backend_testing::init_no_event_loop();
+    let show = |name: &str, mode: Option<ProjectMode>| RecentShow {
+        path: PathBuf::from(format!("/{name}.xhape")),
+        opened_at: 0,
+        exists: mode.is_some(),
+        meta: mode.map(|mode| ProjectMeta {
+            name: name.into(),
+            frame_rate: FrameRate::Fps25,
+            track_count: 1,
+            mode,
+            layer_count: 1,
+            deck_count: 1,
+            clip_count: 1,
+        }),
+    };
+    let (cue, vj, gone) = (
+        show("Cue one", Some(ProjectMode::Timeline)),
+        show("Grid one", Some(ProjectMode::Vj)),
+        show("Gone", None),
+    );
+    let welcome = WelcomeWindow::new().unwrap();
+    xhape_ui::apply_menu_nav!(welcome);
+    welcome.show().unwrap();
+    let find = |text: &str| ElementHandle::find_by_accessible_label(&welcome, text).next();
+    let listed =
+        |name: &str| find(&format!("Open {name}")).is_some_and(|row| row.size().height > 0.0);
+
+    // One kind alone leaves nothing to filter, whatever the filter was.
+    welcome.set_filter(1);
+    xhape_ui::welcome::set_recents(&welcome, &[vj.clone(), gone.clone()], 0);
+    assert!(!welcome.get_mixed() && listed("Grid one") && listed("Gone.xhape"));
+
+    // A file that cannot be read has no kind.
+    xhape_ui::welcome::set_recents(&welcome, &[cue, vj, gone], 0);
+    assert!(welcome.get_mixed() && listed("Cue one"));
+    assert!(!listed("Grid one") && !listed("Gone.xhape"));
+
+    let forgotten = Rc::new(RefCell::new(String::new()));
+    let called = forgotten.clone();
+    welcome.on_forget(move |path| *called.borrow_mut() = path.into());
+    for label in ["Options for Cue one", "Remove from list"] {
+        find(label).expect(label).invoke_accessible_default_action();
+    }
+    assert_eq!(*forgotten.borrow(), "/Cue one.xhape");
+}
+
+#[test]
+fn a_menu_or_a_dialog_of_a_recent_show_should_give_the_focus_back_to_its_row() {
+    use slint::platform::{Key, PointerEventButton, WindowEvent, update_timers_and_animations};
+    use std::{cell::Cell, rc::Rc};
+    use xhape_ui::RecentRow;
+    i_slint_backend_testing::init_no_event_loop();
+    let welcome = WelcomeWindow::new().unwrap();
+    xhape_ui::apply_menu_nav!(welcome);
+    welcome.set_recents(slint::ModelRc::from([RecentRow {
+        path: "/tour.xhape".into(),
+        name: "Tour".into(),
+        ..Default::default()
+    }]));
+    welcome.show().unwrap();
+    let opened = Rc::new(Cell::new(0));
+    let called = opened.clone();
+    welcome.on_open_show(move |_| called.set(called.get() + 1));
+    let key = |key: Key| {
+        let text = slint::SharedString::from(key);
+        welcome
+            .window()
+            .dispatch_event(WindowEvent::KeyPressed { text: text.clone() });
+        welcome
+            .window()
+            .dispatch_event(WindowEvent::KeyReleased { text });
+        update_timers_and_animations();
+    };
+    let row = ElementHandle::find_by_accessible_label(&welcome, "Open Tour")
+        .next()
+        .unwrap();
+    let at = row.absolute_position();
+    let position = slint::LogicalPosition::new(at.x + 200.0, at.y + 20.0);
+    let button = PointerEventButton::Right;
+    let right_click = || {
+        for event in [
+            WindowEvent::PointerPressed { position, button },
+            WindowEvent::PointerReleased { position, button },
+        ] {
+            welcome.window().dispatch_event(event);
+        }
+        update_timers_and_animations();
+    };
+
+    // Return goes to the menu while it is open, and to the row once Escape closes it.
+    right_click();
+    key(Key::Return);
+    assert_eq!(opened.get(), 0);
+    key(Key::Escape);
+    key(Key::Return);
+    assert_eq!(opened.get(), 1);
+
+    right_click();
+    key(Key::End);
+    key(Key::Return);
+    assert_eq!(welcome.get_asking_delete_path(), "/tour.xhape");
+    key(Key::Escape);
+    assert_eq!(welcome.get_asking_delete_path(), "");
+    key(Key::Return);
+    assert_eq!(opened.get(), 2);
+}
+
 /// The contrast of two colours, as WCAG measures it.
 fn contrast(a: slint::Color, b: slint::Color) -> f32 {
     let luminance = |colour: slint::Color| {
