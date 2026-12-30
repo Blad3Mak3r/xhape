@@ -546,7 +546,7 @@ const CLIP_FITS: [(Option<VideoFit>, &str); 5] = [
     (Some(VideoFit::None), "none"),
 ];
 
-fn transport(clip: &Clip, timed: bool, heavy: bool) -> Vec<Row> {
+fn transport(clip: &Clip, timed: bool, heavy: bool, heard: bool) -> Vec<Row> {
     let id = clip.id.clone();
     let mut out = vec![
         section(&format!("{id}/transport"), "vj.transport.title"),
@@ -572,7 +572,7 @@ fn transport(clip: &Clip, timed: bool, heavy: bool) -> Vec<Row> {
         direction(clip, clip.direction, &DIRECTIONS).icons(DIRECTION_ICONS)
     });
     if !countdown {
-        out.extend(pace(clip, timed, heavy));
+        out.extend(pace(clip, timed, heavy, heard));
     }
     out.push(cues(clip));
     out
@@ -660,7 +660,7 @@ fn speed(clip: &Clip) -> Row {
 }
 
 /// How fast the clip plays and which part of it: what a countdown, which lasts its time, does not have.
-fn pace(clip: &Clip, timed: bool, heavy: bool) -> Vec<Row> {
+fn pace(clip: &Clip, timed: bool, heavy: bool, heard: bool) -> Vec<Row> {
     let id = clip.id.clone();
     let mut out = Vec::new();
     // Reverse, fast and random play of a long-GOP clip decode forward from a keyframe for a picture.
@@ -732,6 +732,21 @@ fn pace(clip: &Clip, timed: bool, heavy: bool) -> Vec<Row> {
                 },
             )
             .hint(Word::key("vj.transport.tempoHint")),
+        );
+    }
+    if heard && !timed && !clip.audio_removed {
+        let clip_id = id.clone();
+        out.push(
+            flag(
+                format!("{id}/keepPitch"),
+                "vj.transport.keepPitch",
+                clip.keep_pitch,
+                move |on| VjOp::ClipKeepPitch {
+                    clip: clip_id.clone(),
+                    on,
+                },
+            )
+            .hint(Word::key("vj.transport.keepPitchHint")),
         );
     }
     // The region as two numbers, in percent of the clip's length.
@@ -833,7 +848,8 @@ fn clip(vj: &Vj, videos: &[VideoAsset], focus: &Focus<'_>, state: &State) -> Vec
         out.extend(flow_transport(clip, vj.motion(clip).direction));
     } else if !endless {
         let heavy = state.heavy.contains(&clip.asset);
-        out.extend(transport(clip, clip.generator.is_some() || still, heavy));
+        let timed = clip.generator.is_some() || still;
+        out.extend(transport(clip, timed, heavy, state.heard));
     }
     out.push(section(&format!("{id}/properties"), "vj.inspector.clip"));
     let mut unnamed = clip.clone();

@@ -681,6 +681,12 @@ impl VjEditor {
                     layer: state.selected.as_deref(),
                 },
                 &self.heavy_videos(project),
+                state
+                    .selection
+                    .clip
+                    .as_deref()
+                    .and_then(|id| project.vj.find_clip(id))
+                    .is_some_and(|(_, clip)| self.app.vj_has_audio(&clip.asset)),
                 &words,
             );
             self.inspector.borrow_mut().draw_transport(

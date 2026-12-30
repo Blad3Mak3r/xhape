@@ -73,6 +73,14 @@ fn cell(editor: &VjEditor, name: &str) -> Option<VjCell> {
     cells(editor).into_iter().find(|cell| cell.name == name)
 }
 
+/// Selects the clip called `name`, without launching it.
+fn select(editor: &VjEditor, name: &str) {
+    let mut cells = cells(editor).into_iter();
+    let at = cells.position(|cell| cell.name == name).unwrap();
+    let columns = data(editor).get_columns().row_count();
+    data(editor).invoke_cell_selected((at / columns) as i32, (at % columns) as i32);
+}
+
 /// Clicks with the left button in the middle of the element called `label`, the `nth` of them.
 #[track_caller]
 fn click(label: &'static str, nth: usize) {
@@ -201,6 +209,7 @@ fn a_show_is_edited_played_and_saved_from_the_window() {
             faders_are_one_step_each();
             a_controllers_moves_are_drawn_together(&app);
             a_number_of_the_inspector_has_a_fader();
+            the_pitch_is_kept_only_by_a_clip_with_sound();
             an_envelope_is_drawn_with_the_pointer();
             groups_eject_their_clips();
             decks_and_columns();
@@ -319,12 +328,7 @@ fn a_synced_clip_waits_for_the_beat_by_itself() {
         cell(e, "Tone").is_some_and(|cell| cell.state == 0)
     });
     ui(|e| {
-        let at = cells(e)
-            .iter()
-            .position(|cell| cell.name == "Tone")
-            .unwrap();
-        let columns = data(e).get_columns().row_count();
-        data(e).invoke_cell_selected((at / columns) as i32, (at % columns) as i32);
+        select(e, "Tone");
         pick(e, "Sync");
     });
     hold_the_beat(true);
@@ -507,6 +511,32 @@ fn a_number_of_the_inspector_has_a_fader() {
     until("a right click brings back the default", move |e| {
         near(at(e), start)
     });
+    resize(900.0);
+}
+
+/// Whether the Keep pitch switch of the inspector is on; `None` when it is not there.
+fn keeps_pitch(editor: &VjEditor) -> Option<bool> {
+    let leaves = editor.window().global::<DockData>().get_leaves();
+    leaves
+        .iter()
+        .flat_map(|leaf| leaf.rows.iter().collect::<Vec<_>>())
+        .find(|row| row.label == "Keep pitch")
+        .map(|row| row.on)
+}
+
+fn the_pitch_is_kept_only_by_a_clip_with_sound() {
+    resize(2400.0);
+    ui(|e| select(e, "Red"));
+    until("a generator has no pitch to keep", |e| {
+        keeps_pitch(e).is_none()
+    });
+    ui(|e| select(e, "Tone"));
+    until("a video with sound has", |e| keeps_pitch(e) == Some(false));
+    // The first is the name of the row, and then its switch.
+    click("Keep pitch", 1);
+    until("it is turned on", |e| keeps_pitch(e) == Some(true));
+    press(&[Key::Control], "z");
+    until("and undone", |e| keeps_pitch(e) == Some(false));
     resize(900.0);
 }
 
