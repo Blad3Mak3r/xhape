@@ -168,3 +168,63 @@ fn an_update_found_should_ask_in_the_launcher() {
     step(UpdateStep::Idle);
     assert_eq!(count("Opening “Tour”"), 1);
 }
+
+/// The contrast of two colours, as WCAG measures it.
+fn contrast(a: slint::Color, b: slint::Color) -> f32 {
+    let luminance = |colour: slint::Color| {
+        let linear = |channel: u8| {
+            let c = f32::from(channel) / 255.0;
+            if c <= 0.04045 {
+                c / 12.92
+            } else {
+                ((c + 0.055) / 1.055).powf(2.4)
+            }
+        };
+        0.2126 * linear(colour.red())
+            + 0.7152 * linear(colour.green())
+            + 0.0722 * linear(colour.blue())
+    };
+    let (a, b) = (luminance(a), luminance(b));
+    (a.max(b) + 0.05) / (a.min(b) + 0.05)
+}
+
+#[test]
+fn the_faintest_ink_should_be_readable_as_small_text() {
+    use xhape_ui::Theme;
+    i_slint_backend_testing::init_no_event_loop();
+    let welcome = WelcomeWindow::new().unwrap();
+    let theme = welcome.global::<Theme>();
+    for (name, ground) in [
+        ("panel", theme.get_panel()),
+        ("panel-hi", theme.get_panel_hi()),
+        ("panel-lo", theme.get_panel_lo()),
+        ("screen", theme.get_screen()),
+        ("live-bar", theme.get_live_bar()),
+        ("vj-panel", theme.get_vj_panel()),
+        ("vj-head", theme.get_vj_head()),
+        ("vj-row", theme.get_vj_row()),
+        ("vj-global", theme.get_vj_global()),
+        ("vj-group", theme.get_vj_group()),
+        ("vj-ctl", theme.get_vj_ctl()),
+        ("vj-ctl-hi", theme.get_vj_ctl_hi()),
+    ] {
+        let ratio = contrast(theme.get_ink_faint(), ground);
+        assert!(ratio >= 4.5, "ink-faint on {name} is {ratio:.2}");
+    }
+}
+
+#[test]
+fn a_window_should_follow_the_reduced_motion_of_the_system() {
+    use i_slint_backend_testing::set_motion_preference;
+    use i_slint_core::MotionPreference;
+    use xhape_ui::Theme;
+    i_slint_backend_testing::init_no_event_loop();
+    let welcome = WelcomeWindow::new().unwrap();
+    xhape_ui::apply_theme!(welcome);
+    let theme = welcome.global::<Theme>();
+    assert!(!theme.invoke_reduced_motion());
+    set_motion_preference(MotionPreference::Reduced);
+    assert!(theme.invoke_reduced_motion());
+    set_motion_preference(MotionPreference::NoPreference);
+    assert!(!theme.invoke_reduced_motion());
+}

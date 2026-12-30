@@ -18,15 +18,18 @@ component RenameField inherits TextField {
     changed has-focus => { if !self.has-focus { TimelineData.rename-done(); } }
 }
 
+// Work under way: how much is done, or a piece that goes back and forth when that is unknown (`fraction` below 0). With
+// reduced motion that piece is a dim bar that stays still.
 export component WorkBar inherits Rectangle {
     in property <float> fraction: -1;
+    private property <bool> still: root.fraction < 0 && Theme.reduced-motion();
     height: 3px;
     clip: true;
     background: Theme.phosphor.with-alpha(0.14);
     Rectangle {
-        width: root.width * (root.fraction < 0 ? 0.32 : clamp(root.fraction, 0, 1));
-        x: root.fraction < 0 ? (root.width - self.width) * (0.5 - 0.5 * cos(animation-tick() / 1500ms * 360deg)) : 0px;
-        background: Theme.phosphor;
+        width: root.width * (root.still ? 1 : root.fraction < 0 ? 0.32 : clamp(root.fraction, 0, 1));
+        x: root.fraction < 0 && !root.still ? (root.width - self.width) * (0.5 - 0.5 * cos(animation-tick() / 1500ms * 360deg)) : 0px;
+        background: root.still ? Theme.phosphor-dim : Theme.phosphor;
     }
 }
 

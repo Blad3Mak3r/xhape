@@ -39,6 +39,8 @@ slint = { version = "~1.19", default-features = false, features = [
     "unstable-wgpu-30",
     "unstable-winit-030",
 ] }
+# Only for the reduced motion setting (`theme.rs`), which `slint` does not export.
+i-slint-core = { version = "~1.19", default-features = false }
 
 # The GTK dialog, as the Tauri app uses (the two features cannot be built together); the portal one can take over
 # when the Tauri app is gone.

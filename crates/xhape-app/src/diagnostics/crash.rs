@@ -416,6 +416,8 @@ mod tests {
         let running = File::create(&path).unwrap();
         running.lock().unwrap();
         assert_eq!(interrupted(dir.path()), None);
+        // Closing it is not enough: a program another test starts may hold a copy of the file for a moment.
+        running.unlock().unwrap();
         drop(running);
         let crash = interrupted(dir.path()).unwrap();
         assert_eq!(crash.culprit, Culprit::Unknown);

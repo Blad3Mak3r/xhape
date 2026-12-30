@@ -52,6 +52,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         })?;
 
     select_backend(windowing.events(Arc::clone(&app)))?;
+    #[cfg(target_os = "linux")]
+    xhape_ui::theme::follow_reduced_motion();
     xhape_app::vj_view::sketch::start();
     let shell = Shell::install(Arc::clone(&app));
     shell.start()?;

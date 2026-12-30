@@ -163,6 +163,9 @@ export component HoldButton inherits Rectangle {
     private property <bool> consumed;
     private property <bool> pressed: touch.pressed || root.key-down;
     private property <bool> down: root.pressed && !root.consumed;
+    // The bar tells how long is left to hold, so it fills with reduced motion too: an `animate` would not.
+    private property <duration> since;
+    private property <bool> filling;
     private property <color> ink: root.fill ? Theme.panel-lo : Theme.signal;
 
     height: 30px;
@@ -178,6 +181,10 @@ export component HoldButton inherits Rectangle {
     accessible-action-default => { root.held(); }
 
     changed pressed => { if !root.pressed { root.consumed = false; } }
+    changed down => {
+        root.since = animation-tick();
+        root.filling = root.down;
+    }
     Timer {
         interval: LiveData.hold-ms * 1ms;
         running: root.down;
@@ -217,9 +224,8 @@ export component HoldButton inherits Rectangle {
         x: 0;
         y: parent.height - 3px;
         height: 3px;
-        width: root.down ? parent.width : 0px;
+        width: root.filling ? parent.width * clamp((animation-tick() - root.since) / (LiveData.hold-ms * 1ms), 0, 1) : 0px;
         background: root.fill ? Theme.panel-lo : Theme.signal;
-        animate width { duration: root.down ? LiveData.hold-ms * 1ms : Theme.duration-fast; easing: root.down ? linear : Motion.ease; }
     }
     FocusRing { shown: keys.ring; }
     touch := TouchArea {

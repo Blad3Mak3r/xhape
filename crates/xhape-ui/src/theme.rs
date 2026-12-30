@@ -5,6 +5,8 @@
 
 use std::sync::OnceLock;
 
+use i_slint_core::MotionPreference;
+
 /// `--font-ui` without its generic families.
 const UI: &[&str] = &["Segoe UI", "Roboto", "Helvetica Neue", "Arial"];
 /// `--font-measure` without its generic families.
@@ -36,7 +38,30 @@ pub fn fonts() -> &'static (String, String) {
     })
 }
 
-/// Gives a window the fonts of this machine. Each window has its own `Theme`, so each needs it.
+/// Whether the system asks for less motion. A binding that calls it follows the setting.
+pub fn reduced_motion() -> bool {
+    i_slint_core::with_existing_context(|context| context.motion_preference())
+        .is_ok_and(|preference| preference == MotionPreference::Reduced)
+}
+
+/// Follows the setting of the desktop. On Windows the toolkit does it by itself.
+#[cfg(target_os = "linux")]
+pub fn follow_reduced_motion() {
+    xhape_app::motion::watch(|reduced| {
+        let preference = if reduced {
+            MotionPreference::Reduced
+        } else {
+            MotionPreference::NoPreference
+        };
+        let _ = slint::invoke_from_event_loop(move || {
+            let _ = i_slint_core::with_existing_context(|context| {
+                context.set_motion_preference(preference);
+            });
+        });
+    });
+}
+
+/// Gives a window the fonts of this machine and the reduced motion setting. Each window has its own `Theme`, so each needs it.
 #[macro_export]
 macro_rules! apply_theme {
     ($window:expr) => {{
@@ -44,6 +69,7 @@ macro_rules! apply_theme {
         let theme = $window.global::<$crate::Theme>();
         theme.set_font_ui(ui.into());
         theme.set_font_measure(measure.into());
+        theme.on_reduced_motion($crate::theme::reduced_motion);
     }};
 }
 
