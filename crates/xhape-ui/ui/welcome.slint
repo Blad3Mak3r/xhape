@@ -210,6 +210,9 @@ component RecentItem inherits Rectangle {
     in property <bool> enabled: true;
     // Leaves room for the size of the show beside its name.
     in property <bool> roomy;
+    // A dialog asks about this show: the focus comes back to its row when it closes.
+    in property <bool> asking;
+    changed asking => { if !root.asking { keys.focus(); } }
     callback open();
     callback forget();
     callback delete();
@@ -264,7 +267,7 @@ component RecentItem inherits Rectangle {
         accessible-enabled: root.can-open;
         accessible-action-default => { if root.can-open { root.open(); } }
         keys := KeyFocus {
-            enabled: root.can-open;
+            enabled: root.enabled;
             key-pressed(event) => {
                 if root.can-open && (event.text == " " || event.text == Key.Return) { root.open(); return accept; }
                 reject
@@ -275,6 +278,8 @@ component RecentItem inherits Rectangle {
             clicked => { if root.can-open { root.open(); } }
             pointer-event(event) => {
                 if root.enabled && event.button == PointerEventButton.right && event.kind == PointerEventKind.down {
+                    // The menu gives the focus back to the row, as the one of a cue in Live.
+                    keys.focus();
                     menu.open(self.mouse-x, self.mouse-y);
                 }
             }
@@ -633,6 +638,7 @@ export component WelcomeWindow inherits BaseWindow {
                             roomy: root.width >= 900px;
                             item: row;
                             enabled: !root.busy;
+                            asking: root.asking-delete-path == row.path;
                             open => { root.open-show(row.path); }
                             forget => { root.forget(row.path); }
                             delete => {
