@@ -1239,6 +1239,10 @@ mod tests {
             let rises = sound.windows(2).filter(|w| w[0] < 0.0 && w[1] >= 0.0);
             let hertz = rises.count() as f64 / 3.0;
             assert!((hertz - 440.0).abs() < 5.0, "{hertz} at {speed}");
+            let steepest = 440.0 * std::f32::consts::TAU / ENGINE_RATE as f32 * 8_000.0 * SCALE;
+            let step = sound.windows(2).map(|w| (w[1] - w[0]).abs());
+            let step = step.fold(0.0, f32::max);
+            assert!(step < steepest * 1.1, "a click at {speed}");
             for part in sound.as_chunks::<4_800>().0 {
                 let power = part.iter().map(|s| s * s).sum::<f32>() / part.len() as f32;
                 let level = power.sqrt() / (8_000.0 * SCALE / 2f32.sqrt());
