@@ -320,6 +320,8 @@ export component MenuPanel inherits MenuFrame {
 export component ContextMenu inherits Rectangle {
     in property <[MenuEntry]> entries;
     in property <bool> enabled: true;
+    // `false` for a menu without submenus: it keeps no room for one, so it can open against the right edge.
+    in property <bool> submenus: true;
     callback activated(int, int);
     private property <length> at-x;
     private property <length> at-y;
@@ -343,7 +345,7 @@ export component ContextMenu inherits Rectangle {
     popup := PopupWindow {
         x: root.at-x;
         y: root.at-y;
-        width: panel.width + 232px;
+        width: panel.width + (root.submenus ? 232px : 0px);
         height: max(panel.height, panel.submenu-offset-y + panel.submenu-rows.length * 30px + 16px);
         close-policy: close-on-click-outside;
         panel := MenuPanel {
