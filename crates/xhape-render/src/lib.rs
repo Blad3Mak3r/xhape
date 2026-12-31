@@ -416,6 +416,40 @@ impl HasDisplayHandle for WindowDisplay {
     }
 }
 
+/// A window of Windows, whose handle was asked for on its own thread: winit gives it on no other, and a lost device is
+/// replaced on the one that draws, also when the interface does not answer.
+struct Win32Window {
+    handle: wgpu::rwh::Win32WindowHandle,
+    /// Keeps the window open.
+    _window: std::sync::Arc<dyn Window>,
+}
+
+impl HasWindowHandle for Win32Window {
+    fn window_handle(&self) -> Result<wgpu::rwh::WindowHandle<'_>, wgpu::rwh::HandleError> {
+        let raw = wgpu::rwh::RawWindowHandle::Win32(self.handle);
+        // SAFETY: the window lives as long as `self`, and Direct3D takes its handle on any thread.
+        Ok(unsafe { wgpu::rwh::WindowHandle::borrow_raw(raw) })
+    }
+}
+
+impl HasDisplayHandle for Win32Window {
+    fn display_handle(&self) -> Result<wgpu::rwh::DisplayHandle<'_>, wgpu::rwh::HandleError> {
+        Ok(wgpu::rwh::DisplayHandle::windows())
+    }
+}
+
+/// `window` as one a surface can be made of on any thread, where the system allows it. Call it on the window's thread.
+fn on_any_thread(window: std::sync::Arc<dyn Window>) -> std::sync::Arc<dyn Window> {
+    let raw = window.window_handle().map(|handle| handle.as_raw());
+    match raw {
+        Ok(wgpu::rwh::RawWindowHandle::Win32(handle)) => std::sync::Arc::new(Win32Window {
+            handle,
+            _window: window,
+        }),
+        _ => window,
+    }
+}
+
 /// An instance to draw on `window` through OpenGL, which only draws on the windows of the display it
 /// was opened on; `None` when the screens use another API.
 fn gl_instance(window: &std::sync::Arc<dyn Window>) -> Option<wgpu::Instance> {
@@ -596,7 +630,7 @@ impl Screen {
     where
         W: HasWindowHandle + HasDisplayHandle + Send + Sync + 'static,
     {
-        let window: std::sync::Arc<dyn Window> = std::sync::Arc::new(window);
+        let window = on_any_thread(std::sync::Arc::new(window));
         let instance = compositor::instance_for(&window);
         let surface = instance.create_surface(std::sync::Arc::clone(&window))?;
         Ok(Target {

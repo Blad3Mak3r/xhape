@@ -9,18 +9,26 @@ use wgpu::rwh::{
 use windows::Win32::Foundation::HWND;
 use windows::Win32::Graphics::Direct3D12::ID3D12Device5;
 use windows::Win32::UI::WindowsAndMessaging::{
-    CreateWindowExW, WINDOW_EX_STYLE, WS_POPUP, WS_VISIBLE,
+    CreateWindowExW, DispatchMessageW, MSG, PM_REMOVE, PeekMessageW, WINDOW_EX_STYLE, WS_POPUP,
+    WS_VISIBLE,
 };
 use windows::core::{Interface, w};
 
 use super::{Post, Screen, SharedGpu, fitted_quad};
 
-/// A window of Windows' own `STATIC` class, which needs no messages; it goes with the thread that made it.
-struct TestWindow(isize);
+/// A window of Windows' own `STATIC` class, which goes with the thread that made it.
+struct TestWindow {
+    hwnd: isize,
+    thread: std::thread::ThreadId,
+}
 
 impl HasWindowHandle for TestWindow {
     fn window_handle(&self) -> Result<WindowHandle<'_>, HandleError> {
-        let hwnd = std::num::NonZeroIsize::new(self.0).ok_or(HandleError::Unavailable)?;
+        // As winit does.
+        if std::thread::current().id() != self.thread {
+            return Err(HandleError::Unavailable);
+        }
+        let hwnd = std::num::NonZeroIsize::new(self.hwnd).ok_or(HandleError::Unavailable)?;
         let raw = RawWindowHandle::Win32(Win32WindowHandle::new(hwnd));
         // SAFETY: the window lives as long as the test's thread.
         Ok(unsafe { WindowHandle::borrow_raw(raw) })
@@ -52,7 +60,24 @@ fn window() -> TestWindow {
         )
     }
     .expect("a window");
-    TestWindow(hwnd.0.cast::<c_void>() as isize)
+    TestWindow {
+        hwnd: hwnd.0.cast::<c_void>() as isize,
+        thread: std::thread::current().id(),
+    }
+}
+
+/// Answers the messages of this thread's windows until `drawing` ends, as an interface does.
+fn attend(drawing: &std::thread::ScopedJoinHandle<'_, ()>) {
+    let mut message = MSG::default();
+    while !drawing.is_finished() {
+        // SAFETY: `message` is ours.
+        unsafe {
+            while PeekMessageW(&mut message, None, 0, 0, PM_REMOVE).as_bool() {
+                DispatchMessageW(&message);
+            }
+        }
+        std::thread::sleep(std::time::Duration::from_millis(1));
+    }
 }
 
 fn remove(device: &wgpu::Device) {
@@ -85,20 +110,25 @@ fn a_window_should_draw_again_after_windows_removed_its_device_with_the_ui_still
         return;
     }
     let target = Screen::target(window()).expect("a surface");
-    let mut screen = Screen::new(target, 64, 64, 1).expect("a screen");
-    assert!(draws(&mut screen));
+    // On a thread that is not the window's, as the app draws.
+    std::thread::scope(|scope| {
+        let ui = &ui;
+        let drawing = scope.spawn(move || {
+            let mut screen = Screen::new(target, 64, 64, 1).expect("a screen");
+            assert!(draws(&mut screen));
 
-    remove(&screen.device);
-    // The present that meets the loss may still answer that it drew.
-    draws(&mut screen);
-    assert!(screen.device_lost(), "the loss is noticed");
-    assert!(screen.removed_reason().is_some());
-    assert_eq!(
-        super::shared::removed_reason(&ui.device),
-        None,
-        "the UI's is another one"
-    );
+            remove(&screen.device);
+            // The present that meets the loss may still answer that it drew.
+            draws(&mut screen);
+            assert!(screen.device_lost(), "the loss is noticed");
+            assert!(screen.removed_reason().is_some());
+            let others = super::shared::removed_reason(&ui.device);
+            assert_eq!(others, None, "the UI's is another one");
 
-    screen.recover().expect("a new device");
-    assert!(draws(&mut screen));
+            screen.recover().expect("a new device");
+            assert!(draws(&mut screen));
+        });
+        attend(&drawing);
+        drawing.join().expect("the drawing thread");
+    });
 }
