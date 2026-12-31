@@ -1,5 +1,5 @@
-//! The trial of [`xhape_core::vulkan_trial`]: a Vulkan screen opening the D3D11 textures of the decoder. The DX12 way
-//! everyone uses is in [`crate::shared`].
+//! The trial of [`xhape_core::vulkan_trial`]: a Vulkan screen opening the D3D11 textures the decoder's planes are written
+//! to. The DX12 way everyone uses is in [`crate::shared`].
 
 use ash::vk;
 use wgpu::hal::api::Vulkan;
@@ -7,9 +7,7 @@ use wgpu::hal::api::Vulkan;
 use crate::timing::ImportRefusal;
 
 /// What a Vulkan screen needs to open them.
-pub(crate) const FEATURES: wgpu::Features = wgpu::Features::TEXTURE_FORMAT_NV12
-    .union(wgpu::Features::TEXTURE_FORMAT_P010)
-    .union(wgpu::Features::VULKAN_EXTERNAL_MEMORY_WIN32);
+pub(crate) const FEATURES: wgpu::Features = wgpu::Features::VULKAN_EXTERNAL_MEMORY_WIN32;
 
 /// The adapter of a Vulkan device, as [`xhape_core::SharedPicture::adapter_luid`] says it.
 pub(crate) fn adapter_luid(device: &wgpu::Device) -> Option<u64> {
@@ -27,22 +25,70 @@ pub(crate) fn adapter_luid(device: &wgpu::Device) -> Option<u64> {
     (ids.device_luid_valid == vk::TRUE).then(|| u64::from_le_bytes(ids.device_luid))
 }
 
-/// The texture of `handle` as one of `format` and `size` (width, height and layers), to read. Its owner writes a
-/// picture of it only before it is shown and waits for the GPU, so the device reads it with no other wait.
+/// Whether the driver declares that it opens D3D11 textures of `format` and this size to read.
+fn importable(
+    device: &wgpu::hal::vulkan::Device,
+    format: wgpu::TextureFormat,
+    (width, height): (u32, u32),
+) -> bool {
+    let format = match format {
+        wgpu::TextureFormat::R8Unorm => vk::Format::R8_UNORM,
+        wgpu::TextureFormat::Rg8Unorm => vk::Format::R8G8_UNORM,
+        wgpu::TextureFormat::R16Unorm => vk::Format::R16_UNORM,
+        wgpu::TextureFormat::Rg16Unorm => vk::Format::R16G16_UNORM,
+        // One with more planes may be declared and still be read from the wrong place.
+        _ => return false,
+    };
+    let mut external = vk::PhysicalDeviceExternalImageFormatInfo::default()
+        .handle_type(vk::ExternalMemoryHandleTypeFlags::D3D11_TEXTURE);
+    let info = vk::PhysicalDeviceImageFormatInfo2::default()
+        .format(format)
+        .ty(vk::ImageType::TYPE_2D)
+        .tiling(vk::ImageTiling::OPTIMAL)
+        .usage(vk::ImageUsageFlags::SAMPLED)
+        .push_next(&mut external);
+    let mut memory = vk::ExternalImageFormatProperties::default();
+    let mut properties = vk::ImageFormatProperties2::default().push_next(&mut memory);
+    // SAFETY: as in `adapter_luid`.
+    let answer = unsafe {
+        device
+            .shared_instance()
+            .raw_instance()
+            .get_physical_device_image_format_properties2(
+                device.raw_physical_device(),
+                &info,
+                &mut properties,
+            )
+    };
+    let largest = properties.image_format_properties.max_extent;
+    answer.is_ok()
+        && width <= largest.width
+        && height <= largest.height
+        && memory
+            .external_memory_properties
+            .external_memory_features
+            .contains(vk::ExternalMemoryFeatureFlags::IMPORTABLE)
+}
+
+/// The texture of `handle` as one of `format`, with one plane, and `size`, to read. Its owner writes a picture into it
+/// only while no screen holds it and waits for the GPU, so the device reads it with no other wait.
 pub(crate) fn open(
     device: &wgpu::Device,
     handle: isize,
     format: wgpu::TextureFormat,
-    (width, height, depth_or_array_layers): (u32, u32, u32),
+    (width, height): (u32, u32),
 ) -> Result<wgpu::Texture, ImportRefusal> {
     let size = wgpu::Extent3d {
         width,
         height,
-        depth_or_array_layers,
+        depth_or_array_layers: 1,
     };
     let hal = {
         // SAFETY: the guard is dropped at the end of the block and the device only used to make the texture.
         let device = unsafe { device.as_hal::<Vulkan>() }.ok_or(ImportRefusal::NotVulkan)?;
+        if !importable(&device, format, (width, height)) {
+            return Err(ImportRefusal::MissingFormat);
+        }
         // SAFETY: the picture keeps the handle open, which is of a single mip, single sample D3D11 texture of this
         // format and size on this adapter.
         unsafe {
@@ -78,46 +124,5 @@ pub(crate) fn open(
     // migration should take it from VK_QUEUE_FAMILY_EXTERNAL with a barrier of its own, which wgpu does not offer.
     Ok(unsafe {
         device.create_texture_from_hal::<Vulkan>(hal, &descriptor, wgpu::TextureUses::RESOURCE)
-    })
-}
-
-/// What the driver declares about opening D3D11 textures of NV12 or P010 (`wide`), to print in the trial.
-pub(crate) fn declared(device: &wgpu::Device, wide: bool) -> Option<String> {
-    // SAFETY: the device is only read.
-    let device = unsafe { device.as_hal::<Vulkan>() }?;
-    let format = if wide {
-        vk::Format::G10X6_B10X6R10X6_2PLANE_420_UNORM_3PACK16
-    } else {
-        vk::Format::G8_B8R8_2PLANE_420_UNORM
-    };
-    let mut external = vk::PhysicalDeviceExternalImageFormatInfo::default()
-        .handle_type(vk::ExternalMemoryHandleTypeFlags::D3D11_TEXTURE);
-    let info = vk::PhysicalDeviceImageFormatInfo2::default()
-        .format(format)
-        .ty(vk::ImageType::TYPE_2D)
-        .tiling(vk::ImageTiling::OPTIMAL)
-        .usage(vk::ImageUsageFlags::SAMPLED)
-        .flags(vk::ImageCreateFlags::MUTABLE_FORMAT | vk::ImageCreateFlags::EXTENDED_USAGE)
-        .push_next(&mut external);
-    let mut memory = vk::ExternalImageFormatProperties::default();
-    let mut properties = vk::ImageFormatProperties2::default().push_next(&mut memory);
-    // SAFETY: as in `adapter_luid`.
-    let answer = unsafe {
-        device
-            .shared_instance()
-            .raw_instance()
-            .get_physical_device_image_format_properties2(
-                device.raw_physical_device(),
-                &info,
-                &mut properties,
-            )
-    };
-    let layers = properties.image_format_properties.max_array_layers;
-    Some(match answer {
-        Ok(()) => format!(
-            "{:?}, up to {layers} layers",
-            memory.external_memory_properties.external_memory_features
-        ),
-        Err(error) => format!("not supported ({error})"),
     })
 }

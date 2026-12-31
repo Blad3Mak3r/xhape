@@ -93,12 +93,12 @@ fn d3d12_device() -> Option<*mut ffmpeg_next::ffi::AVBufferRef> {
 
 /// A D3D11VA device for the trial of [`xhape_core::vulkan_trial`].
 #[cfg(windows)]
-fn d3d11_device(trial: xhape_core::VulkanTrial) -> Option<*mut ffmpeg_next::ffi::AVBufferRef> {
-    crate::d3d11::device(trial)
+fn d3d11_device() -> Option<*mut ffmpeg_next::ffi::AVBufferRef> {
+    crate::d3d11::device()
 }
 
 #[cfg(not(windows))]
-fn d3d11_device(_trial: xhape_core::VulkanTrial) -> Option<*mut ffmpeg_next::ffi::AVBufferRef> {
+fn d3d11_device() -> Option<*mut ffmpeg_next::ffi::AVBufferRef> {
     None
 }
 
@@ -451,9 +451,8 @@ impl VideoFile {
             #[cfg(windows)]
             sharer: (decoding == Decoding::Hardware(D3D12)).then(Default::default),
             #[cfg(windows)]
-            trial: xhape_core::vulkan_trial()
-                .filter(|_| decoding == Decoding::Hardware(D3D11))
-                .map(crate::d3d11::Sharer::new),
+            trial: (xhape_core::vulkan_trial() && decoding == Decoding::Hardware(D3D11))
+                .then(Default::default),
         })
     }
 
@@ -1176,12 +1175,11 @@ fn open_decoder(
     unsafe {
         let raw = context.as_mut_ptr();
         (*raw).hw_device_ctx = device;
-        (*raw).extra_hw_frames =
-            if name == D3D12 || (name == D3D11 && xhape_core::vulkan_trial().is_some()) {
-                EXTRA_D3D12_FRAMES
-            } else {
-                EXTRA_HW_FRAMES
-            };
+        (*raw).extra_hw_frames = if name == D3D12 || (name == D3D11 && xhape_core::vulkan_trial()) {
+            EXTRA_D3D12_FRAMES
+        } else {
+            EXTRA_HW_FRAMES
+        };
         if h264 {
             // Phone videos are tagged Baseline (not Constrained Baseline) without using FMO or
             // ASO, so GPUs decode them; FFmpeg's hwaccels refuse the profile unless told not to
@@ -1268,10 +1266,8 @@ fn gpu_device(
         }
         let device = if Some(kind) == d3d12_kind() {
             d3d12_device()?
-        } else if let Some(trial) = xhape_core::vulkan_trial()
-            && kind == AVHWDeviceType::AV_HWDEVICE_TYPE_D3D11VA
-        {
-            d3d11_device(trial)?
+        } else if xhape_core::vulkan_trial() && kind == AVHWDeviceType::AV_HWDEVICE_TYPE_D3D11VA {
+            d3d11_device()?
         } else {
             #[cfg(target_os = "linux")]
             if kind == AVHWDeviceType::AV_HWDEVICE_TYPE_VAAPI && !crate::libva::ready() {

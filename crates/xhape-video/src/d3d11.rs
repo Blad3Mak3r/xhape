@@ -1,10 +1,13 @@
 //! The trial of [`xhape_core::vulkan_trial`]: decoding with D3D11VA into textures that a Vulkan screen opens. Only
 //! `XHAPE_VULKAN_DECODE` turns it on; the pictures of everyone else come from [`crate::d3d12`].
 //!
+//! Vulkan cannot open the decoder's NV12 or P010 texture itself: nothing says where Direct3D keeps its second plane, and
+//! an NVIDIA RTX 4080 reported errors as soon as one was drawn. So a pass on the GPU writes each plane into a texture
+//! with one plane, which has no such doubt. The picture never goes through memory, but this is one copy, not none.
+//!
 //! FFmpeg's header (`hwcontext_d3d11va.h`) is not bound by `ffmpeg-sys-next`, so its device struct is declared by
 //! hand, as FFmpeg 9.1 has it.
 
-use std::collections::HashMap;
 use std::ffi::c_void;
 use std::sync::Arc;
 
@@ -14,22 +17,30 @@ use ffmpeg_next::ffi::{
 };
 use ffmpeg_next::frame;
 use windows::Win32::Foundation::{CloseHandle, HANDLE, HMODULE, LUID, WAIT_OBJECT_0};
-use windows::Win32::Graphics::Direct3D::D3D_DRIVER_TYPE_UNKNOWN;
-use windows::Win32::Graphics::Direct3D11::{
-    D3D11_BIND_SHADER_RESOURCE, D3D11_CREATE_DEVICE_VIDEO_SUPPORT, D3D11_FENCE_FLAG_NONE,
-    D3D11_RESOURCE_MISC_SHARED, D3D11_RESOURCE_MISC_SHARED_NTHANDLE, D3D11_SDK_VERSION,
-    D3D11_TEXTURE2D_DESC, D3D11CreateDevice, ID3D11Device, ID3D11Device5, ID3D11DeviceContext,
-    ID3D11DeviceContext4, ID3D11Fence, ID3D11Multithread, ID3D11Texture2D,
+use windows::Win32::Graphics::Direct3D::Fxc::D3DCompile;
+use windows::Win32::Graphics::Direct3D::{
+    D3D_DRIVER_TYPE_UNKNOWN, D3D_SRV_DIMENSION_TEXTURE2DARRAY,
 };
-use windows::Win32::Graphics::Dxgi::Common::{DXGI_FORMAT_NV12, DXGI_FORMAT_P010};
+use windows::Win32::Graphics::Direct3D11::{
+    D3D11_BIND_SHADER_RESOURCE, D3D11_BIND_UNORDERED_ACCESS, D3D11_CREATE_DEVICE_VIDEO_SUPPORT,
+    D3D11_FENCE_FLAG_NONE, D3D11_RESOURCE_MISC_SHARED, D3D11_RESOURCE_MISC_SHARED_NTHANDLE,
+    D3D11_SDK_VERSION, D3D11_SHADER_RESOURCE_VIEW_DESC, D3D11_SHADER_RESOURCE_VIEW_DESC_0,
+    D3D11_TEX2D_ARRAY_SRV, D3D11_TEXTURE2D_DESC, D3D11_USAGE_DEFAULT, D3D11CreateDevice,
+    ID3D11ComputeShader, ID3D11Device, ID3D11Device5, ID3D11DeviceContext, ID3D11DeviceContext4,
+    ID3D11Fence, ID3D11Multithread, ID3D11Texture2D, ID3D11UnorderedAccessView,
+};
+use windows::Win32::Graphics::Dxgi::Common::{
+    DXGI_FORMAT, DXGI_FORMAT_NV12, DXGI_FORMAT_P010, DXGI_FORMAT_R8_UNORM, DXGI_FORMAT_R8G8_UNORM,
+    DXGI_FORMAT_R16_UNORM, DXGI_FORMAT_R16G16_UNORM, DXGI_SAMPLE_DESC,
+};
 use windows::Win32::Graphics::Dxgi::{
     CreateDXGIFactory2, DXGI_CREATE_FACTORY_FLAGS, DXGI_GPU_PREFERENCE_HIGH_PERFORMANCE,
     DXGI_SHARED_RESOURCE_READ, DXGI_SHARED_RESOURCE_WRITE, IDXGIAdapter, IDXGIDevice,
     IDXGIFactory6, IDXGIResource1,
 };
 use windows::Win32::System::Threading::{CreateEventW, WaitForSingleObject};
-use windows::core::{Interface, PCWSTR};
-use xhape_core::{SharedPicture, VulkanTrial, Yuv420};
+use windows::core::{Interface, PCWSTR, s};
+use xhape_core::{SharedPicture, Yuv420};
 
 use crate::d3d12::{Handle, WAIT_MS, shared_picture};
 
@@ -52,12 +63,11 @@ const _: () = assert!(size_of::<DeviceContext>() == 64);
 /// What a texture needs to be opened by another API through an NT handle.
 const SHARED: u32 = (D3D11_RESOURCE_MISC_SHARED.0 | D3D11_RESOURCE_MISC_SHARED_NTHANDLE.0) as u32;
 
-/// Most textures the pictures are copied into: past it, screens hold more than they should.
+/// Most pictures kept in textures of their own: past it, screens hold more than they should.
 const MAX_COPIES: usize = 32;
 
-/// A D3D11VA device on the high performance adapter; for [`VulkanTrial::Direct`] its decoders write textures that
-/// can be shared, which a driver may refuse (the decoder then fails to open and the clip goes to the CPU).
-pub(crate) fn device(trial: VulkanTrial) -> Option<*mut AVBufferRef> {
+/// A D3D11VA device on the high performance adapter.
+pub(crate) fn device() -> Option<*mut AVBufferRef> {
     // SAFETY: plain DXGI and D3D11 calls with valid arguments.
     let device = unsafe {
         let factory: IDXGIFactory6 = CreateDXGIFactory2(DXGI_CREATE_FACTORY_FLAGS(0)).ok()?;
@@ -94,9 +104,6 @@ pub(crate) fn device(trial: VulkanTrial) -> Option<*mut AVBufferRef> {
         let context = (*buffer).data.cast::<AVHWDeviceContext>();
         let hwctx = (*context).hwctx.cast::<DeviceContext>();
         (*hwctx).device = device.into_raw();
-        if trial == VulkanTrial::Direct {
-            (*hwctx).misc_flags = SHARED;
-        }
         if av_hwdevice_ctx_init(buffer) < 0 {
             av_buffer_unref(&mut buffer);
             return None;
@@ -187,33 +194,79 @@ impl Drop for Reached {
     }
 }
 
+/// Reads a plane of a slice of the decoder's texture into a texture of its own. FFmpeg makes its textures readable by
+/// a shader.
+const SPLIT: &str = "
+Texture2DArray<float2> from : register(t0);
+RWTexture2D<unorm float2> to : register(u0);
+[numthreads(8, 8, 1)]
+void main(uint3 at : SV_DispatchThreadID) { to[at.xy] = from[uint3(at.xy, 0)]; }
+";
+
+/// The threads of a side of [`SPLIT`]'s groups.
+const GROUP: u32 = 8;
+
+/// A texture with one plane, shared.
+struct Plane {
+    view: ID3D11UnorderedAccessView,
+    format: DXGI_FORMAT,
+    size: (u32, u32),
+    handle: Arc<Handle>,
+}
+
+impl Plane {
+    fn new(device: &ID3D11Device, format: DXGI_FORMAT, size: (u32, u32)) -> Option<Self> {
+        let desc = D3D11_TEXTURE2D_DESC {
+            Width: size.0,
+            Height: size.1,
+            MipLevels: 1,
+            ArraySize: 1,
+            Format: format,
+            SampleDesc: DXGI_SAMPLE_DESC {
+                Count: 1,
+                Quality: 0,
+            },
+            Usage: D3D11_USAGE_DEFAULT,
+            BindFlags: (D3D11_BIND_UNORDERED_ACCESS.0 | D3D11_BIND_SHADER_RESOURCE.0) as u32,
+            CPUAccessFlags: 0,
+            MiscFlags: SHARED,
+        };
+        let (mut texture, mut view) = (None, None);
+        // SAFETY: the description and the places for the answers outlive the calls; the default view is of the whole
+        // texture, which it keeps alive.
+        unsafe {
+            device
+                .CreateTexture2D(&desc, None, Some(&mut texture))
+                .ok()?;
+            device
+                .CreateUnorderedAccessView(texture.as_ref()?, None, Some(&mut view))
+                .ok()?;
+        }
+        Some(Self {
+            view: view?,
+            format,
+            size,
+            handle: make_handle(device, &texture?)?,
+        })
+    }
+}
+
 /// Turns the decoder's frames into [`SharedPicture`]s.
+#[derive(Default)]
 pub(crate) struct Sharer {
-    trial: VulkanTrial,
-    /// The decoder's texture, an array with every picture, with its handle.
-    decoded: HashMap<usize, (ID3D11Texture2D, Arc<Handle>)>,
-    /// The textures the pictures are copied into; one is free once only this holds its handle.
-    copies: Vec<(ID3D11Texture2D, Arc<Handle>)>,
+    split: Option<ID3D11ComputeShader>,
+    /// The luma and the chroma of each picture shared; a pair is free once only this holds its handles.
+    pictures: Vec<[Plane; 2]>,
     reached: Option<Reached>,
     /// The frames are not shareable, so none is tried again.
     broken: bool,
 }
 
-// SAFETY: D3D11 textures and fences are free threaded, and the context is used under FFmpeg's lock; the sharer is used
-// by the decoding thread only.
+// SAFETY: D3D11 views, shaders and fences are free threaded, and the context is used under FFmpeg's lock; the sharer is
+// used by the decoding thread only.
 unsafe impl Send for Sharer {}
 
 impl Sharer {
-    pub(crate) fn new(trial: VulkanTrial) -> Self {
-        Self {
-            trial,
-            decoded: HashMap::new(),
-            copies: Vec::new(),
-            reached: None,
-            broken: false,
-        }
-    }
-
     /// `picture` (a frame of a D3D11VA decoder) as a shared picture, once the GPU has finished it; `format` gives how
     /// it is read from whether its samples are 16 bits. `None` leaves it to the copy to memory.
     pub(crate) fn share(
@@ -244,9 +297,9 @@ impl Sharer {
         let mut desc = D3D11_TEXTURE2D_DESC::default();
         // SAFETY: the texture is valid and `desc` outlives the call.
         unsafe { texture.GetDesc(&mut desc) };
-        let wide = match desc.Format {
-            DXGI_FORMAT_NV12 => false,
-            DXGI_FORMAT_P010 => true,
+        let (wide, formats) = match desc.Format {
+            DXGI_FORMAT_NV12 => (false, [DXGI_FORMAT_R8_UNORM, DXGI_FORMAT_R8G8_UNORM]),
+            DXGI_FORMAT_P010 => (true, [DXGI_FORMAT_R16_UNORM, DXGI_FORMAT_R16G16_UNORM]),
             _ => return None,
         };
         // SAFETY: the pointers are the device's own, valid while the frame is.
@@ -256,80 +309,123 @@ impl Sharer {
                 ID3D11DeviceContext::from_raw_borrowed(&hwctx.device_context)?,
             )
         };
-        let opened = match self.trial {
-            VulkanTrial::Direct => self
-                .decoded(device, &texture)
-                .map(|handle| (handle, index, desc.ArraySize)),
-            VulkanTrial::Copy => self.free_copy(device, &desc).map(|(copy, handle)| {
-                let _locked = Locked::new(hwctx);
-                // SAFETY: both textures are of the device, with the same size and format and one mip, so the
-                // subresource is the index in the array.
-                unsafe {
-                    context.CopySubresourceRegion(&copy, 0, 0, 0, 0, &texture, index, None);
-                }
-                (handle, 0, 1)
-            }),
-        };
-        let Some((handle, layer, layers)) = opened else {
+        let shared = self.split(device, hwctx, context, (&texture, index), (&desc, formats));
+        if shared.is_none() {
             self.broken = true;
-            return None;
-        };
-        if self.reached.is_none() {
-            self.reached = Reached::new(device);
         }
-        let marked = self.reached.as_mut().and_then(|reached| {
-            let _locked = Locked::new(hwctx);
-            reached.mark(context)
-        });
-        if marked.is_none() || !self.reached.as_ref().is_some_and(Reached::wait) {
+        let (luma, chroma) = shared?;
+        if !self.reached.as_ref().is_some_and(Reached::wait) {
             return None;
         }
-        let size = (desc.Width, desc.Height, layers);
-        shared_picture(picture, handle, layer, size, format(wide))
+        let size = (desc.Width, desc.Height, 1);
+        shared_picture(picture, (luma, Some(chroma)), 0, size, format(wide))
     }
 
-    /// The handle of the decoder's own texture, made once.
-    fn decoded(&mut self, device: &ID3D11Device, texture: &ID3D11Texture2D) -> Option<Arc<Handle>> {
-        let key = texture.as_raw() as usize;
-        if let Some((_, handle)) = self.decoded.get(&key) {
-            return Some(Arc::clone(handle));
-        }
-        let handle = make_handle(device, texture)?;
-        self.decoded
-            .insert(key, (texture.clone(), Arc::clone(&handle)));
-        Some(handle)
-    }
-
-    /// A texture like one picture of `decoded` that no screen reads, to copy it into.
-    fn free_copy(
+    /// Writes the planes of picture `index` of the decoder's texture into a free pair, and answers their handles.
+    fn split(
         &mut self,
         device: &ID3D11Device,
-        decoded: &D3D11_TEXTURE2D_DESC,
-    ) -> Option<(ID3D11Texture2D, Arc<Handle>)> {
-        if let Some((copy, handle)) = self
-            .copies
-            .iter()
-            .find(|(_, handle)| Arc::strong_count(handle) == 1)
-        {
-            return Some((copy.clone(), Arc::clone(handle)));
+        hwctx: &DeviceContext,
+        context: &ID3D11DeviceContext,
+        (texture, index): (&ID3D11Texture2D, u32),
+        (desc, formats): (&D3D11_TEXTURE2D_DESC, [DXGI_FORMAT; 2]),
+    ) -> Option<(Arc<Handle>, Arc<Handle>)> {
+        if self.split.is_none() {
+            self.split = Some(compile(device)?);
+            self.reached = Some(Reached::new(device)?);
         }
-        if self.copies.len() == MAX_COPIES {
-            return None;
-        }
-        let desc = D3D11_TEXTURE2D_DESC {
-            ArraySize: 1,
-            BindFlags: D3D11_BIND_SHADER_RESOURCE.0 as u32,
-            MiscFlags: SHARED,
-            ..*decoded
+        let sizes = [
+            (desc.Width, desc.Height),
+            (desc.Width.div_ceil(2), desc.Height.div_ceil(2)),
+        ];
+        let free = |pair: &[Plane; 2]| {
+            pair.iter()
+                .all(|plane| Arc::strong_count(&plane.handle) == 1)
         };
-        let mut copy = None;
-        // SAFETY: the description and the place for the answer outlive the call.
-        unsafe { device.CreateTexture2D(&desc, None, Some(&mut copy)) }.ok()?;
-        let copy = copy?;
-        let handle = make_handle(device, &copy)?;
-        self.copies.push((copy.clone(), Arc::clone(&handle)));
-        Some((copy, handle))
+        let fits = |pair: &[Plane; 2]| {
+            (0..2).all(|at| (pair[at].format, pair[at].size) == (formats[at], sizes[at]))
+        };
+        self.pictures.retain(|pair| fits(pair) || !free(pair));
+        let at = self
+            .pictures
+            .iter()
+            .position(|pair| fits(pair) && free(pair));
+        let at = match at {
+            Some(at) => at,
+            None if self.pictures.len() == MAX_COPIES => return None,
+            None => {
+                let luma = Plane::new(device, formats[0], sizes[0])?;
+                let chroma = Plane::new(device, formats[1], sizes[1])?;
+                self.pictures.push([luma, chroma]);
+                self.pictures.len() - 1
+            }
+        };
+        let pair = &self.pictures[at];
+        let _locked = Locked::new(hwctx);
+        // SAFETY: the shader, the views and the textures are of the device, which FFmpeg's lock gives to this thread.
+        unsafe {
+            context.CSSetShader(self.split.as_ref(), None);
+            for plane in pair {
+                let view = D3D11_SHADER_RESOURCE_VIEW_DESC {
+                    Format: plane.format,
+                    ViewDimension: D3D_SRV_DIMENSION_TEXTURE2DARRAY,
+                    Anonymous: D3D11_SHADER_RESOURCE_VIEW_DESC_0 {
+                        Texture2DArray: D3D11_TEX2D_ARRAY_SRV {
+                            MostDetailedMip: 0,
+                            MipLevels: 1,
+                            FirstArraySlice: index,
+                            ArraySize: 1,
+                        },
+                    },
+                };
+                let mut from = None;
+                device
+                    .CreateShaderResourceView(texture, Some(&view), Some(&mut from))
+                    .ok()?;
+                context.CSSetShaderResources(0, Some(&[from]));
+                context.CSSetUnorderedAccessViews(0, 1, Some(&Some(plane.view.clone())), None);
+                context.Dispatch(
+                    plane.size.0.div_ceil(GROUP),
+                    plane.size.1.div_ceil(GROUP),
+                    1,
+                );
+            }
+            // The decoder writes the texture again, and the screens read the planes.
+            context.CSSetShaderResources(0, Some(&[None]));
+            context.CSSetUnorderedAccessViews(0, 1, Some(&None), None);
+        }
+        self.reached.as_mut()?.mark(context)?;
+        let [luma, chroma] = pair;
+        Some((Arc::clone(&luma.handle), Arc::clone(&chroma.handle)))
     }
+}
+
+fn compile(device: &ID3D11Device) -> Option<ID3D11ComputeShader> {
+    let (mut code, mut shader) = (None, None);
+    // SAFETY: the source and the places for the answers outlive the calls; the blob holds the bytes it says.
+    unsafe {
+        D3DCompile(
+            SPLIT.as_ptr().cast(),
+            SPLIT.len(),
+            None,
+            None,
+            None,
+            s!("main"),
+            s!("cs_5_0"),
+            0,
+            0,
+            &mut code,
+            None,
+        )
+        .ok()?;
+        let code = code?;
+        let bytes =
+            std::slice::from_raw_parts(code.GetBufferPointer().cast(), code.GetBufferSize());
+        device
+            .CreateComputeShader(bytes, None, Some(&mut shader))
+            .ok()?;
+    }
+    shader
 }
 
 /// An NT handle of `texture`, which only one made to be shared has.

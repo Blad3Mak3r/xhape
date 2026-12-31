@@ -51,6 +51,12 @@ pub trait SharedPicture: std::fmt::Debug + Send + Sync {
     /// How the planes are laid out and read.
     fn format(&self) -> SharedFormat;
 
+    /// The handle and the key of the texture with the chroma, when the planes are in a texture each: then
+    /// [`Self::handle`] and [`Self::key`] are the luma's.
+    fn chroma(&self) -> Option<(isize, u64)> {
+        None
+    }
+
     /// The picture copied to memory, made on the first call, for what cannot open the texture: its
     /// planes (see [`crate::yuv420_len`]) or packed RGBA. `None` when the copy fails.
     fn planes(&self) -> Option<Arc<[u8]>>;
@@ -111,7 +117,7 @@ pub fn d3d12_decode_requested() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     *ON.get_or_init(|| {
         cfg!(windows)
-            && vulkan_trial().is_none()
+            && !vulkan_trial()
             && match std::env::var("XHAPE_D3D12_DECODE").as_deref() {
                 Ok("1") => true,
                 Ok("0") => false,
@@ -120,22 +126,9 @@ pub fn d3d12_decode_requested() -> bool {
     })
 }
 
-/// How the trial of pictures kept in the GPU for screens on Vulkan gives them the decoder's (D3D11VA) picture.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum VulkanTrial {
-    /// The screens open the texture the decoder wrote: no copy at all.
-    Direct,
-    /// The GPU copies each picture into a texture made to be shared, for a driver that does not open the decoder's.
-    Copy,
-}
-
-/// The trial asked for with `XHAPE_VULKAN_DECODE=direct` or `=copy` (Windows only), read once. It takes the place of
-/// [`d3d12_decode_requested`]; without the variable nothing changes.
-pub fn vulkan_trial() -> Option<VulkanTrial> {
-    static TRIAL: std::sync::OnceLock<Option<VulkanTrial>> = std::sync::OnceLock::new();
-    *TRIAL.get_or_init(|| match std::env::var("XHAPE_VULKAN_DECODE").as_deref() {
-        Ok("direct") if cfg!(windows) => Some(VulkanTrial::Direct),
-        Ok("copy") if cfg!(windows) => Some(VulkanTrial::Copy),
-        _ => None,
-    })
+/// Whether the trial of pictures kept in the GPU for screens on Vulkan is on (Windows only): `XHAPE_VULKAN_DECODE=1`,
+/// read once. It takes the place of [`d3d12_decode_requested`]; without the variable nothing changes.
+pub fn vulkan_trial() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| cfg!(windows) && std::env::var("XHAPE_VULKAN_DECODE").as_deref() == Ok("1"))
 }

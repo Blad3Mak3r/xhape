@@ -4,8 +4,8 @@
 //! `cargo run --release -p xhape-render --example video_paths -- <clip> [seconds] [rounds]`
 //!
 //! - `dx12`: D3D12VA, opened by a Direct3D 12 screen with no copy. What Xhape does.
-//! - `vulkan-direct`: D3D11VA, whose texture a Vulkan screen opens with no copy (see `xhape_core::vulkan_trial`).
-//! - `vulkan-copy`: the same after one copy inside the GPU.
+//! - `vulkan-copy`: D3D11VA, whose planes are written into textures that a Vulkan screen opens: one copy inside the GPU
+//!   (see `xhape_core::vulkan_trial`).
 //! - `vulkan-memory`: D3D11VA copied to memory and back, which is Vulkan as Xhape has it.
 //!
 //! Before the clock starts, each way draws some pictures offscreen from the shared texture and from their copy in
@@ -30,10 +30,9 @@ use xhape_video::{Frame, PlayerState, Texture, VideoFile, VideoPlayer};
 type Failure = Box<dyn std::error::Error + Send + Sync>;
 
 /// Each way with the environment that asks for it.
-const WAYS: [(&str, &[(&str, &str)]); 4] = [
+const WAYS: [(&str, &[(&str, &str)]); 3] = [
     ("dx12", &[("XHAPE_D3D12_DECODE", "1")]),
-    ("vulkan-direct", &[("XHAPE_VULKAN_DECODE", "direct")]),
-    ("vulkan-copy", &[("XHAPE_VULKAN_DECODE", "copy")]),
+    ("vulkan-copy", &[("XHAPE_VULKAN_DECODE", "1")]),
     (
         "vulkan-memory",
         &[("XHAPE_D3D12_DECODE", "0"), ("WGPU_BACKEND", "vulkan")],
@@ -270,7 +269,6 @@ fn check(clip: &Path) -> Result<String, Failure> {
     let mut file = VideoFile::open_accelerated(clip)?;
     let mut screen = Screen::offscreen()?;
     let mut worst = 0;
-    let mut wide = false;
     for index in 0..CHECKED.min(file.info().frames) {
         let frame = file.frame(index)?;
         let Some(shared) = &frame.shared else {
@@ -279,7 +277,6 @@ fn check(clip: &Path) -> Result<String, Failure> {
         let xhape_core::SharedFormat::Yuv(format) = shared.format() else {
             return Err("a decoder's picture is not YUV".into());
         };
-        wide = format.wide;
         let size = (frame.width, frame.height);
         let mut drawn = |id, pixels| {
             screen.capture(&[item(id, &frame, pixels)], size, &Post::default(), id);
@@ -297,19 +294,10 @@ fn check(clip: &Path) -> Result<String, Failure> {
     }
     let stats = screen.take_stats();
     if let Some(refusal) = stats.shared_refusal {
-        return Ok(format!("not opened: {refusal}{}", declared(&screen, wide)));
+        return Ok(format!("not opened: {refusal}"));
     }
     let verdict = if worst <= 2 { "right" } else { "WRONG" };
-    let declared = declared(&screen, wide);
-    Ok(format!("{verdict}, at most {worst}/255 apart{declared}"))
-}
-
-fn declared(screen: &Screen, wide: bool) -> String {
-    screen
-        .vulkan_import_declared(wide)
-        .map_or_else(String::new, |declared| {
-            format!("; the driver declares: {declared}").replace('|', "+")
-        })
+    Ok(format!("{verdict}, at most {worst}/255 apart"))
 }
 
 /// The largest difference between two bytes in the same place.

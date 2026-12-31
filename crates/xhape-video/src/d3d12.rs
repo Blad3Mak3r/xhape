@@ -144,6 +144,8 @@ impl Drop for Held {
 struct Picture {
     frame: Held,
     handle: Arc<Handle>,
+    /// The texture of the chroma, when it is not in the same one.
+    chroma: Option<Arc<Handle>>,
     layer: u32,
     /// The picture's own width and height.
     size: (u32, u32),
@@ -188,6 +190,10 @@ impl SharedPicture for Picture {
 
     fn format(&self) -> SharedFormat {
         SharedFormat::Yuv(self.format)
+    }
+
+    fn chroma(&self) -> Option<(isize, u64)> {
+        self.chroma.as_ref().map(|chroma| (chroma.raw, chroma.key))
     }
 
     fn planes(&self) -> Option<Arc<[u8]>> {
@@ -299,7 +305,7 @@ impl Sharer {
         };
         shared_picture(
             picture,
-            handle,
+            (handle, None),
             u32::try_from(source.subresource_index).ok()?,
             (
                 u32::try_from(desc.Width).ok()?,
@@ -311,10 +317,11 @@ impl Sharer {
     }
 }
 
-/// `picture`, a frame on the GPU, as the one in `layer` of the texture `handle` opens, of the size `texture`.
+/// `picture`, a frame on the GPU, as the one in `layer` of the texture the first handle opens, of the size `texture`;
+/// the second handle is of its chroma when that is in a texture of its own.
 pub(crate) fn shared_picture(
     picture: &frame::Video,
-    handle: Arc<Handle>,
+    (handle, chroma): (Arc<Handle>, Option<Arc<Handle>>),
     layer: u32,
     texture: (u32, u32, u32),
     format: Yuv420,
@@ -327,6 +334,7 @@ pub(crate) fn shared_picture(
     Some(Arc::new(Picture {
         frame,
         handle,
+        chroma,
         layer,
         size: (picture.width(), picture.height()),
         texture,
