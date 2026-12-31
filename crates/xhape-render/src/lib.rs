@@ -67,6 +67,9 @@ pub enum RenderError {
     /// The adapter offers no way to show pictures on it (a display that has just gone).
     #[error("the window cannot be drawn on: the display takes no picture format")]
     NoFormat,
+    /// The window took no swap chain. One made anew does.
+    #[error("the window cannot be drawn on: {0}")]
+    Refused(String),
     #[error("no graphics adapter can draw on the window: {0}")]
     Adapter(#[from] wgpu::RequestAdapterError),
     #[error("the graphics device could not start: {0}")]
@@ -460,6 +463,34 @@ fn gl_instance(window: &std::sync::Arc<dyn Window>) -> Option<wgpu::Instance> {
     })
 }
 
+/// How many times a window is asked to take a swap chain, and how long after each refusal.
+const CONFIGURE_TRIES: u32 = 10;
+const CONFIGURE_WAIT: std::time::Duration = std::time::Duration::from_millis(20);
+
+/// Makes the swap chain of a new surface. Windows may refuse one for a while after the window lost the device of the
+/// last, and wgpu panics when a surface without one is drawn on.
+fn configure(
+    surface: &wgpu::Surface<'_>,
+    device: &wgpu::Device,
+    config: &wgpu::SurfaceConfiguration,
+) -> Result<(), RenderError> {
+    let mut tries = 1;
+    loop {
+        let scope = device.push_error_scope(wgpu::ErrorFilter::Validation);
+        surface.configure(device, config);
+        match pollster::block_on(scope.pop()) {
+            None => return Ok(()),
+            Some(error) if tries == CONFIGURE_TRIES => {
+                return Err(RenderError::Refused(error.to_string()));
+            }
+            Some(_) => {
+                tries += 1;
+                std::thread::sleep(CONFIGURE_WAIT);
+            }
+        }
+    }
+}
+
 /// Presents one cleared black frame of `surface`, which needs no pipeline.
 fn show_black(device: &wgpu::Device, queue: &wgpu::Queue, surface: &wgpu::Surface<'_>) {
     if let wgpu::CurrentSurfaceTexture::Success(frame)
@@ -841,7 +872,7 @@ impl Screen {
                     view_formats: vec![],
                     color_space: wgpu::SurfaceColorSpace::Auto,
                 };
-                surface.configure(&device, &config);
+                configure(surface, &device, &config)?;
                 // Before the pipelines below, which can take seconds to compile: the window shows
                 // black, not the system's white, while they are made.
                 show_black(&device, &queue, surface);

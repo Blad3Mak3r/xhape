@@ -132,3 +132,34 @@ fn a_window_should_draw_again_after_windows_removed_its_device_with_the_ui_still
         drawing.join().expect("the drawing thread");
     });
 }
+
+#[test]
+fn a_window_that_takes_no_other_device_should_be_an_error_and_not_a_panic() {
+    let _alone = crate::compositor::tests::alone();
+    if SharedGpu::request().is_err() || super::shared::backend().is_none() {
+        return;
+    }
+    let window = std::sync::Arc::new(window());
+    let target = || Screen::target(Same(std::sync::Arc::clone(&window))).expect("a surface");
+    let first = Screen::new(target(), 64, 64, 1).expect("a screen");
+    // Its swap chain is still there, and a window takes one.
+    let second = Screen::new(target(), 64, 64, 1);
+    assert!(matches!(second, Err(super::RenderError::Refused(_))));
+    drop(first);
+    Screen::new(target(), 64, 64, 1).expect("the window is free again");
+}
+
+/// The same window, for a second surface of it.
+struct Same(std::sync::Arc<TestWindow>);
+
+impl HasWindowHandle for Same {
+    fn window_handle(&self) -> Result<WindowHandle<'_>, HandleError> {
+        self.0.window_handle()
+    }
+}
+
+impl HasDisplayHandle for Same {
+    fn display_handle(&self) -> Result<DisplayHandle<'_>, HandleError> {
+        self.0.display_handle()
+    }
+}

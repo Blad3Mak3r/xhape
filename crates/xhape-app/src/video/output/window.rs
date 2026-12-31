@@ -327,6 +327,7 @@ impl VideoOutput {
             timing_logged: Instant::now(),
             d3d12_fallbacks: 0,
             loss_logged: false,
+            window_spent: false,
             grid,
             graph_feed,
             modulation,

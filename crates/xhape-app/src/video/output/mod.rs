@@ -144,7 +144,7 @@ struct Live {
 }
 
 impl Live {
-    /// Its thread ended without being told to: it panicked.
+    /// Its thread ended without being told to: it panicked, or its window takes no new device after a loss.
     fn broken(&self) -> bool {
         !self.stop.load(Ordering::Relaxed)
             && self.thread.as_ref().is_some_and(JoinHandle::is_finished)
