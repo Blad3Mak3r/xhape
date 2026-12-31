@@ -8,6 +8,9 @@
 //! - `vulkan-copy`: D3D11VA, whose planes are written into textures that a Vulkan screen opens: one copy inside the GPU.
 //! - `vulkan-memory`: D3D11VA copied to memory and back, which is Vulkan as Xhape has it.
 //!
+//! `--child <way> <clip> <seconds> [layers]`, with the environment of [`WAYS`], measures one alone and with the clip in
+//! that many layers at once.
+//!
 //! Before the clock starts, each way draws some pictures offscreen from the shared texture and from their copy in
 //! memory, and compares them: a texture that opens but reads as rubbish is no result. The table is printed and written
 //! to `video-paths.md`, in the working directory. Escape ends the round.
@@ -58,8 +61,10 @@ const HEADER: &str = "| Way | Screen | Decoder | FPS | Frame p95 / p99 / max (ms
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let result = match args.as_slice() {
-        [child, way, clip, seconds] if child == "--child" => {
-            measure(way, Path::new(clip), seconds.parse().unwrap_or(30))
+        [child, way, clip, seconds, rest @ ..] if child == "--child" => {
+            let layers = rest.first().and_then(|layers| layers.parse().ok());
+            let seconds = seconds.parse().unwrap_or(30);
+            measure(way, Path::new(clip), seconds, layers.unwrap_or(1))
         }
         [clip, rest @ ..] if !clip.starts_with('-') => {
             let number = |at: usize, otherwise| {
@@ -136,12 +141,13 @@ fn run_child(
 }
 
 /// One way, in this process: the check, then the window.
-fn measure(way: &str, clip: &Path, seconds: u64) -> Result<(), Failure> {
+fn measure(way: &str, clip: &Path, seconds: u64, layers: u64) -> Result<(), Failure> {
     let check = check(clip)?;
     let mut app = App {
         way: way.to_owned(),
         clip: clip.to_owned(),
         seconds,
+        layers,
         check,
         stop: Arc::new(AtomicBool::new(false)),
         drawing: None,
@@ -155,6 +161,8 @@ struct App {
     way: String,
     clip: PathBuf,
     seconds: u64,
+    /// How many times the clip is on screen, each its own player.
+    layers: u64,
     check: String,
     stop: Arc<AtomicBool>,
     drawing: Option<std::thread::JoinHandle<Result<String, Failure>>>,
@@ -174,11 +182,12 @@ impl App {
         let target = Screen::target(Arc::clone(&window))?;
         let (way, clip, check) = (self.way.clone(), self.clip.clone(), self.check.clone());
         let (stop, time) = (Arc::clone(&self.stop), Duration::from_secs(self.seconds));
+        let layers = self.layers;
         // On a thread of its own, as the output windows of the app.
         Ok(std::thread::spawn(move || {
             let size = window.inner_size();
             let screen = Screen::new(target, size.width, size.height, 1)?;
-            play(&way, screen, &clip, time, &stop, &check)
+            play(&way, screen, (&clip, layers), time, &stop, &check)
         }))
     }
 }
@@ -310,19 +319,25 @@ fn farthest(a: &[u8], b: &[u8]) -> u8 {
         .unwrap_or(0)
 }
 
-/// Plays `clip` in a loop at its own rate for `time` and answers the line of the table.
+/// Plays `clip` in a loop at its own rate for `time`, as many times at once as `layers`, and answers the line of the
+/// table. The pictures on show are of the layer at the bottom.
 fn play(
     way: &str,
     mut screen: Screen,
-    clip: &Path,
+    (clip, layers): (&Path, u64),
     time: Duration,
     stop: &AtomicBool,
     check: &str,
 ) -> Result<String, Failure> {
-    let player = VideoPlayer::start(clip)?;
-    while player.state() == PlayerState::Pending {
-        std::thread::sleep(Duration::from_millis(10));
+    let players = (0..layers.max(1))
+        .map(|_| VideoPlayer::start(clip))
+        .collect::<Result<Vec<_>, _>>()?;
+    for player in &players {
+        while player.state() == PlayerState::Pending {
+            std::thread::sleep(Duration::from_millis(10));
+        }
     }
+    let player = &players[0];
     let info = player.info().ok_or("the clip does not open")?;
     let (rate, frames) = (info.rate, info.frames);
     let rate = f64::from(rate.num) / f64::from(rate.den.max(1));
@@ -344,15 +359,24 @@ fn play(
             break;
         }
         let index = (now.as_secs_f64() * rate) as u64;
-        player.request(index % frames);
-        let latest = player.latest();
-        let items: Vec<_> = latest
-            .iter()
-            .map(|frame| item(frame.index + 1, frame, pixels(frame)))
+        for (layer, player) in (0..).zip(&players) {
+            // Apart, so that no two decode the same picture at once.
+            player.request((index + layer * 97) % frames);
+        }
+        let shown: Vec<_> = players.iter().map(VideoPlayer::latest).collect();
+        let items: Vec<_> = (0..)
+            .zip(&shown)
+            .filter_map(|(layer, frame)| {
+                let frame = frame.as_ref()?;
+                let mut item = item(layer * frames + frame.index + 1, frame, pixels(frame));
+                if let Item::Picture(picture) = &mut item {
+                    picture.opacity = 1.0 / (layer + 1) as f32;
+                }
+                Some(item)
+            })
             .collect();
-        let size = latest
-            .as_ref()
-            .map_or((1920, 1080), |frame| (frame.width, frame.height));
+        let latest = shown.first().and_then(Option::as_ref);
+        let size = latest.map_or((1920, 1080), |frame| (frame.width, frame.height));
         let presented = screen.draw(&items, size, &[], &[], &Post::default())?;
         if started.is_some() && presented {
             run.presented(Instant::now(), latest.map(|frame| frame.index));
