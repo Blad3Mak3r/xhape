@@ -10,8 +10,7 @@ $name = 'ffmpeg-n9.1-latest-win64-lgpl-shared-9.1'
 # Its library: a folder left by another version is downloaded again.
 $library = 'avcodec-63.dll'
 # The `latest` release loses its files while it is published again: then this build of a month's end, which is kept.
-# TODO: name the 9.1 build of the end of December 2026 once it is out. No older one is kept.
-$pinned = 'autobuild-2026-11-30-12-45/ffmpeg-n8.1.3-1018-g945159fc5b-win64-lgpl-shared-8.1'
+$pinned = 'autobuild-2026-12-31-12-43/ffmpeg-n9.1-70-g8012bd6348-win64-lgpl-shared-9.1'
 $target = [System.IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..\ffmpeg'))
 
 if (-not (Test-Path (Join-Path $target "bin\$library")) -or
