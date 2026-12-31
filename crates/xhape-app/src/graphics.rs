@@ -466,10 +466,15 @@ pub fn describe() -> String {
             Some(reason) => format!("off, {reason:?}"),
         };
         format!(
-            ", dmabuf {:?} (auto: {resolved}), output backend {:?} (auto: {:?})",
+            ", dmabuf {:?} (auto: {resolved}), output backend {:?} (auto: {:?}), video in DMA-BUFs {}",
             effective.prefs.dmabuf,
             effective.prefs.output_backend,
             output_auto(detection()),
+            if xhape_core::dmabuf_decode_requested() {
+                "on"
+            } else {
+                "off"
+            },
         )
     } else {
         String::new()
