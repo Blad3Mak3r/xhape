@@ -10,8 +10,8 @@ use std::sync::{Arc, OnceLock};
 
 use ash::vk;
 use ffmpeg_next::ffi::{
-    AVBufferRef, AVHWDeviceType, AVHWFramesContext, AVPixelFormat, av_buffer_ref, av_buffer_unref,
-    av_hwdevice_ctx_create,
+    AVBufferRef, AVCodecContext, AVFrame, AVHWDeviceType, AVHWFramesContext, AVPixelFormat,
+    av_buffer_ref, av_buffer_unref, av_hwdevice_ctx_create, avcodec_default_get_buffer2,
 };
 use ffmpeg_next::frame;
 use windows::Win32::Foundation::{HANDLE, LUID};
@@ -114,6 +114,30 @@ pub(crate) fn device() -> Option<*mut AVBufferRef> {
     // SAFETY: the static holds a reference to it.
     let device = unsafe { av_buffer_ref(device as *const AVBufferRef) };
     (!device.is_null()).then_some(device)
+}
+
+/// Notes on each picture that a decoder starts which value of its semaphore says that it is decoded. Later pictures
+/// that refer to it raise the value, so waiting for the last one would be waiting for those too.
+pub(crate) fn note_decodes(context: &mut ffmpeg_next::codec::Context) {
+    // SAFETY: the context is not open yet; the callback is FFmpeg's own with a note added.
+    unsafe { (*context.as_mut_ptr()).get_buffer2 = Some(get_buffer) };
+}
+
+unsafe extern "C" fn get_buffer(
+    context: *mut AVCodecContext,
+    picture: *mut AVFrame,
+    flags: i32,
+) -> i32 {
+    // SAFETY: FFmpeg calls this with a valid context and frame; a Vulkan frame points to an `AVVkFrame`. `opaque` is
+    // the application's, and is copied to the references of the frame.
+    unsafe {
+        let got = avcodec_default_get_buffer2(context, picture, flags);
+        if got >= 0 && (*picture).format == AVPixelFormat::AV_PIX_FMT_VULKAN as i32 {
+            let value = (*(*picture).data[0].cast::<Frame>()).values[0] + 1;
+            (*picture).opaque = value as usize as *mut c_void;
+        }
+        got
+    }
 }
 
 /// A reference to one of FFmpeg's buffers.
@@ -223,7 +247,13 @@ impl Sharer {
         let gpu = self.gpu.as_ref()?;
         // SAFETY: the frame, its contexts and the GPU's objects are of one device.
         let (image, handle) = unsafe {
-            gpu.wait(raw, frames, pool)?;
+            let noted = (*picture.as_ptr()).opaque as u64;
+            gpu.wait(
+                raw,
+                frames,
+                pool,
+                (!picture.is_interlaced()).then_some(noted),
+            )?;
             let memory = (*raw).memory[0];
             let handle = match self.handles.get(&memory) {
                 Some(handle) => Arc::clone(handle),
@@ -310,7 +340,8 @@ impl Gpu {
         }
     }
 
-    /// Waits for the GPU to have decoded the picture.
+    /// Waits for the GPU to have decoded the picture: for the value `decoded` of its semaphore, or for all that uses it
+    /// so far without one, as when its two fields are decoded apart.
     ///
     /// # Safety
     /// `frame` is a frame of `frames`, whose Vulkan part is `pool`, on this device.
@@ -319,13 +350,19 @@ impl Gpu {
         frame: *mut Frame,
         frames: *mut AVHWFramesContext,
         pool: &FramesContext,
+        decoded: Option<u64>,
     ) -> Option<()> {
         // SAFETY: the frame is only read under its lock, as FFmpeg asks.
         unsafe {
             if let Some(lock) = pool.lock_frame {
                 lock(frames, frame);
             }
-            let (semaphores, values) = ([(*frame).semaphores[0]], [(*frame).values[0]]);
+            let last = (*frame).values[0];
+            let value = decoded
+                .filter(|&value| value != 0)
+                .unwrap_or(last)
+                .min(last);
+            let (semaphores, values) = ([(*frame).semaphores[0]], [value]);
             if let Some(unlock) = pool.unlock_frame {
                 unlock(frames, frame);
             }

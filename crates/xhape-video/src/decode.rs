@@ -1207,6 +1207,10 @@ fn open_decoder(
     // A GPU decodes the pictures, so the threads would only add pictures and surfaces to hold: with
     // one the owner's 4K and 1080p clips took about 400 MiB less on Windows and played as before.
     set_threads(&mut context, thread_override().unwrap_or(1));
+    #[cfg(windows)]
+    if name == VULKAN {
+        crate::vulkan::note_decodes(&mut context);
+    }
     let h264 = context.id() == codec::Id::H264;
     // SAFETY: the context is not open yet; it takes over the device reference and frees it.
     unsafe {
