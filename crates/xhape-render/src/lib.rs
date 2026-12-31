@@ -717,6 +717,11 @@ impl Screen {
         self.lost.load(std::sync::atomic::Ordering::Relaxed)
     }
 
+    /// Why Direct3D removed the device (an HRESULT), for the app to log; `None` when it did not, or on another API.
+    pub fn removed_reason(&self) -> Option<i32> {
+        shared::removed_reason(&self.device)
+    }
+
     /// Replaces a lost device by a new one on the same window, keeping the surface and the place
     /// the errors are reported to. Everything drawn so far (textures, programs, histories) starts
     /// again with the next frame. On failure the screen stays as it was, lost, to try again later.

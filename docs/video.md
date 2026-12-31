@@ -250,7 +250,9 @@ comes before the lock, so a slow or hidden window does not hold the others back.
   4 ms old, or up to 12 ms old when the frames of the other come at a steady distance, as those of two displays at one
   rate do; otherwise it makes a new one. So screens at one rate settle on one composition per refresh, and one at another
   rate does not stutter.
-- **A lost device** is replaced by the first of its screens that notices, and the others join the new one.
+- **A lost device** is replaced by the first of its screens that notices, and the others join the new one. On
+  Direct3D 12 that works only once nothing holds the lost one, and the interface draws on the same: see
+  [diagnostics](diagnostics.md).
 - `composition_costs` (`cargo test --release -p xhape-render composition_costs -- --ignored --nocapture`) prints what one
   to four screens cost each way on the computer's GPU.
 

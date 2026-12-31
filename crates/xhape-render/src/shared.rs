@@ -332,6 +332,19 @@ pub(crate) fn adapter_luid(_device: &wgpu::Device) -> Option<u64> {
     None
 }
 
+/// Why Direct3D removed `device` (an HRESULT); `None` when it did not.
+#[cfg(windows)]
+pub(crate) fn removed_reason(device: &wgpu::Device) -> Option<i32> {
+    // SAFETY: plain query of the device.
+    let reason = unsafe { raw_device(device)?.GetDeviceRemovedReason() };
+    reason.err().map(|error| error.code().0)
+}
+
+#[cfg(not(windows))]
+pub(crate) fn removed_reason(_device: &wgpu::Device) -> Option<i32> {
+    None
+}
+
 /// The raw device, cloned out so that wgpu's lock is not held while it is used.
 #[cfg(windows)]
 fn raw_device(device: &wgpu::Device) -> Option<windows::Win32::Graphics::Direct3D12::ID3D12Device> {

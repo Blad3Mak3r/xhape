@@ -12,7 +12,11 @@ $asset = 'dxc_2026_11_26.zip'
 $sha256 = 'c3a3a2ae487b80907671eb2b141749a875fe316f50de228d1bf20eb96374f113'
 $target = [System.IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..\dxc'))
 
-if (-not (Test-Path (Join-Path $target 'dxcompiler.dll'))) {
+# Which one the folder holds: one left by another version is downloaded again.
+$marker = Join-Path $target 'version.txt'
+
+if (-not (Test-Path (Join-Path $target 'dxcompiler.dll')) -or
+    -not (Test-Path $marker) -or (Get-Content $marker) -ne $tag) {
   $temp = if ($env:RUNNER_TEMP) { $env:RUNNER_TEMP } else { [System.IO.Path]::GetTempPath() }
   $zip = Join-Path $temp $asset
   Invoke-WebRequest "https://github.com/microsoft/DirectXShaderCompiler/releases/download/$tag/$asset" -OutFile $zip
@@ -24,6 +28,7 @@ if (-not (Test-Path (Join-Path $target 'dxcompiler.dll'))) {
   foreach ($file in 'bin\x64\dxcompiler.dll', 'bin\x64\dxil.dll', 'LICENSE-LLVM.txt', 'LICENSE-MS.txt') {
     Copy-Item (Join-Path $unzipped $file) $target
   }
+  Set-Content $marker $tag
   Remove-Item $zip, $unzipped -Recurse -Force
 }
 

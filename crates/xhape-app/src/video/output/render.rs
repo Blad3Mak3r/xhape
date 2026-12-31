@@ -142,6 +142,8 @@ pub(super) struct Render {
     pub(super) timing_logged: Instant,
     /// Clips that D3D12VA could not decode, as last logged.
     pub(super) d3d12_fallbacks: u64,
+    /// That the graphics device is lost is in the log already.
+    pub(super) loss_logged: bool,
     /// What the VJ grid plays, and the grid copied from the session for a VJ project, which
     /// shows its grid instead of a timeline.
     pub(super) grid: crate::vj::SharedGrid,
@@ -305,9 +307,25 @@ impl Render {
         let post = if card || disabled { &plain } else { post };
         // A lost device is replaced at once (counted by `xhape_render::device_resets`, which the
         // log lane writes); until it is, nothing is drawn and the next refresh tries again.
-        if self.screen.device_lost() && self.screen.recover().is_err() {
-            self.metrics.paused();
-            return false;
+        if self.screen.device_lost() {
+            let reason = self.screen.removed_reason();
+            let recovered = self.screen.recover();
+            if recovered.is_ok() || !self.loss_logged {
+                log::error!(
+                    "video output {}: the graphics device was lost{}, {}",
+                    self.screen_id,
+                    reason.map_or_else(String::new, |code| format!(" ({code:#010x})")),
+                    match &recovered {
+                        Ok(()) => "and replaced".to_owned(),
+                        Err(error) => format!("and there is no new one yet: {error}"),
+                    }
+                );
+            }
+            self.loss_logged = recovered.is_err();
+            if recovered.is_err() {
+                self.metrics.paused();
+                return false;
+            }
         }
         // A lost surface is configured again by the screen (counted by
         // `xhape_render::surface_losses`, which the log lane writes); if that does not help it is

@@ -6,7 +6,7 @@
 
 use std::collections::HashMap;
 use std::ffi::c_void;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, OnceLock};
 
 use ffmpeg_next::ffi::{
@@ -15,7 +15,7 @@ use ffmpeg_next::ffi::{
     av_hwframe_transfer_data,
 };
 use ffmpeg_next::frame;
-use windows::Win32::Foundation::{CloseHandle, HANDLE, WAIT_OBJECT_0};
+use windows::Win32::Foundation::{CloseHandle, HANDLE, LUID, WAIT_OBJECT_0};
 use windows::Win32::Graphics::Direct3D::D3D_FEATURE_LEVEL_11_0;
 use windows::Win32::Graphics::Direct3D12::{
     D3D12_HEAP_FLAG_SHARED, D3D12_RESOURCE_DIMENSION_TEXTURE2D,
@@ -65,15 +65,26 @@ const _: () = assert!(size_of::<DeviceContext>() == 48 && size_of::<Frame>() == 
 /// How long a frame's decode may take to finish before it is copied the slow way instead.
 const WAIT_MS: u32 = 1000;
 
-/// A D3D12VA device on the adapter wgpu prefers (the high performance one) whose frames can be shared
-/// with other devices: the heaps of FFmpeg's frames take the device's heap flags.
+/// A D3D12VA device on the adapter of the screens (before there is one, the high performance one) whose frames can
+/// be shared with other devices: the heaps of FFmpeg's frames take the device's heap flags.
 pub(crate) fn device() -> Option<*mut AVBufferRef> {
     // SAFETY: plain DXGI and D3D12 calls with valid arguments.
     let device = unsafe {
         let factory: IDXGIFactory6 = CreateDXGIFactory2(DXGI_CREATE_FACTORY_FLAGS(0)).ok()?;
-        let adapter: IDXGIAdapter1 = factory
-            .EnumAdapterByGpuPreference(0, DXGI_GPU_PREFERENCE_HIGH_PERFORMANCE)
-            .ok()?;
+        // With two graphics cards the first one of DXGI may not be the one wgpu drew the screens on.
+        let screens = xhape_core::screens_adapter().and_then(|luid| {
+            let luid = LUID {
+                LowPart: luid as u32,
+                HighPart: (luid >> 32) as i32,
+            };
+            factory.EnumAdapterByLuid(luid).ok()
+        });
+        let adapter: IDXGIAdapter1 = match screens {
+            Some(adapter) => adapter,
+            None => factory
+                .EnumAdapterByGpuPreference(0, DXGI_GPU_PREFERENCE_HIGH_PERFORMANCE)
+                .ok()?,
+        };
         let mut device: Option<ID3D12Device> = None;
         D3D12CreateDevice(&adapter, D3D_FEATURE_LEVEL_11_0, &mut device).ok()?;
         device?
@@ -205,13 +216,40 @@ impl SharedPicture for Picture {
     }
 }
 
+/// The [`Sharer`]s alive: one for each file open on D3D12VA.
+static OPEN: AtomicUsize = AtomicUsize::new(0);
+
+/// Most files open on D3D12VA at once. FFmpeg makes a video queue for each, and an NVIDIA driver (621.24) was reported to
+/// remove the device, which is the one of the whole process, at the 51st instead of answering with an error.
+const MOST_OPEN: usize = 32;
+
+/// Whether one more file may be opened on D3D12VA.
+pub(crate) fn has_room() -> bool {
+    OPEN.load(Ordering::Relaxed) < MOST_OPEN
+}
+
 /// Turns the decoder's frames into [`SharedPicture`]s, making each texture's handle once.
-#[derive(Default)]
 pub(crate) struct Sharer {
     /// The handle of each texture, by its address; the texture is held so the address stays its own.
     handles: HashMap<usize, (ID3D12Resource, Arc<Handle>)>,
     /// A handle could not be made: the frames are not shareable, so none is tried again.
     broken: bool,
+}
+
+impl Default for Sharer {
+    fn default() -> Self {
+        OPEN.fetch_add(1, Ordering::Relaxed);
+        Self {
+            handles: HashMap::new(),
+            broken: false,
+        }
+    }
+}
+
+impl Drop for Sharer {
+    fn drop(&mut self) {
+        OPEN.fetch_sub(1, Ordering::Relaxed);
+    }
 }
 
 // SAFETY: D3D12 objects are free threaded; the sharer is used by the decoding thread only.
@@ -250,7 +288,8 @@ impl Sharer {
         };
         // SAFETY: the fence and its event belong to the frame; the wait ends by the timeout.
         unsafe {
-            if fence.GetCompletedValue() < source.sync.fence_value {
+            // Asked again after each wait: one that timed out leaves the event to be set later, for another picture.
+            while fence.GetCompletedValue() < source.sync.fence_value {
                 let event = HANDLE(source.sync.event);
                 if event.is_invalid()
                     || fence
@@ -329,5 +368,18 @@ fn make_handle(texture: &ID3D12Resource) -> Option<Arc<Handle>> {
             key: NEXT_KEY.fetch_add(1, Ordering::Relaxed),
             luid: (u64::from(luid.HighPart as u32) << 32) | u64::from(luid.LowPart),
         }))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{MOST_OPEN, Sharer, has_room};
+
+    #[test]
+    fn the_files_on_d3d12va_should_be_counted_while_they_are_open() {
+        let mut open: Vec<_> = (0..MOST_OPEN).map(|_| Sharer::default()).collect();
+        assert!(!has_room());
+        open.clear();
+        assert!(has_room());
     }
 }
