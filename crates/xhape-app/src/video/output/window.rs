@@ -326,6 +326,7 @@ impl VideoOutput {
             players: Default::default(),
             timing_logged: Instant::now(),
             d3d12_fallbacks: 0,
+            loss_logged: false,
             grid,
             graph_feed,
             modulation,
