@@ -331,7 +331,7 @@ fn in_front_elsewhere(monitor: &MonitorHandle) -> Option<windows_sys::Win32::Fou
     unsafe {
         let window = GetForegroundWindow();
         let on = MonitorFromWindow(window, MONITOR_DEFAULTTONEAREST);
-        (!window.is_null() && on as isize != monitor.hmonitor() as isize).then_some(window)
+        (!window.is_null() && on as isize != monitor.hmonitor()).then_some(window)
     }
 }
 
