@@ -18,8 +18,9 @@ use ffmpeg_next::frame;
 use windows::Win32::Foundation::{CloseHandle, HANDLE, WAIT_OBJECT_0};
 use windows::Win32::Graphics::Direct3D::D3D_FEATURE_LEVEL_11_0;
 use windows::Win32::Graphics::Direct3D12::{
-    D3D12_HEAP_FLAG_SHARED, D3D12_RESOURCE_DIMENSION_TEXTURE2D, D3D12CreateDevice, ID3D12Device,
-    ID3D12Fence, ID3D12Resource,
+    D3D12_HEAP_FLAG_SHARED, D3D12_RESOURCE_DIMENSION_TEXTURE2D,
+    D3D12_RESOURCE_FLAG_ALLOW_SIMULTANEOUS_ACCESS, D3D12CreateDevice, ID3D12Device, ID3D12Fence,
+    ID3D12Resource,
 };
 use windows::Win32::Graphics::Dxgi::Common::{DXGI_FORMAT_NV12, DXGI_FORMAT_P010};
 use windows::Win32::Graphics::Dxgi::{
@@ -87,6 +88,10 @@ pub(crate) fn device() -> Option<*mut AVBufferRef> {
         let context = (*buffer).data.cast::<AVHWDeviceContext>();
         let hwctx = (*context).hwctx.cast::<DeviceContext>();
         (*hwctx).device = device.into_raw();
+        // A screen reads a picture, through a device of its own, while the decoder predicts the next ones from it.
+        // Direct3D allows that only with this flag, which also takes the texture back to the COMMON state after each
+        // use: the decoder expects it there and the screen leaves it in another.
+        (*hwctx).resource_flags = D3D12_RESOURCE_FLAG_ALLOW_SIMULTANEOUS_ACCESS.0;
         (*hwctx).heap_flags = D3D12_HEAP_FLAG_SHARED.0;
         if av_hwdevice_ctx_init(buffer) < 0 {
             av_buffer_unref(&mut buffer);
