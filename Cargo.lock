@@ -8885,9 +8885,12 @@ dependencies = [
  "thiserror 2.0.21",
  "wgpu",
  "windows",
+ "winit",
  "xhape-core",
+ "xhape-hardware",
  "xhape-project",
  "xhape-text",
+ "xhape-video",
 ]
 
 [[package]]
