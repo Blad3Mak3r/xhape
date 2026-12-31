@@ -82,10 +82,12 @@ fn d3d12_requested() -> bool {
     xhape_core::d3d12_decode_requested()
 }
 
-/// A D3D12VA device whose frames other devices can open.
+/// A D3D12VA device whose frames other devices can open; `None` when too many files are open on one.
 #[cfg(windows)]
 fn d3d12_device() -> Option<*mut ffmpeg_next::ffi::AVBufferRef> {
-    crate::d3d12::device()
+    crate::d3d12::has_room()
+        .then(crate::d3d12::device)
+        .flatten()
 }
 
 /// FFmpeg's D3D12VA device type, which only Windows uses (older FFmpeg headers do not have it).
@@ -1239,6 +1241,7 @@ fn gpu_device(
             return None;
         }
         let device = if Some(kind) == d3d12_kind() {
+            // Without one, the next kind has its turn.
             d3d12_device()?
         } else {
             #[cfg(target_os = "linux")]
