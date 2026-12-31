@@ -119,6 +119,8 @@ Other lines of the VJ output and monitor:
 
 D3D12 decoding is on by default on Windows. **Preferences > Application > Graphics > Keep decoded video on the GPU** turns it off (it applies after a restart), and `XHAPE_D3D12_DECODE=1` or `=0` overrides the preference; `--safe-graphics` turns it off for one run. It decodes on D3D12VA into textures that the screens draw in place, selects the DX12 backend of wgpu, and falls back to D3D11VA and then to the transfer, per clip, when D3D12VA cannot decode it. `WGPU_BACKEND` still wins over the backend it selects. H.264 profiles that GPUs do not decode (High 4:2:2, High 4:4:4 Predictive, CAVLC 4:4:4 Intra, as in lossless files) always decode on the CPU.
 
+On Linux, `XHAPE_DMABUF_DECODE=1` keeps the frames of a VA-API decoder (AMD and Intel) in the GPU too: a screen on Vulkan opens them as DMA-BUFs, counted as `shared` in the output line. It is off by default until it is measured on more GPUs. A frame the driver exports in a way the screen cannot read, and any screen on OpenGL, goes on through the copy to memory, and the log says why once.
+
 Each clip's decode line (`file (codec profile WxH) on device: N frames in 30 s, decode avg X ms max Y ms`) ends with `, transfer avg X ms max Y ms` when the clip is decoded on the GPU: the part of the decode spent copying each frame from the GPU to memory (`av_hwframe_transfer_data`), so the rest is waiting for the decoder. Software and DXV clips have no such copy and print no suffix.
 
 To record a baseline: build in release (`cargo build --release -p xhape-ui --bin xhape`), open the same project with the same media, play steadily

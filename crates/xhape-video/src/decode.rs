@@ -15,7 +15,11 @@ use ffmpeg_next::util::error::EAGAIN;
 use ffmpeg_next::{Rational, codec, decoder, frame};
 use thiserror::Error;
 
+#[cfg(windows)]
+use crate::d3d12::Sharer;
 use crate::mapping::Rate;
+#[cfg(target_os = "linux")]
+use crate::vaapi::Sharer;
 
 /// FFmpeg's own time base, in which a whole-file seek is given.
 const AV_TIME_BASE: i64 = 1_000_000;
@@ -29,12 +33,24 @@ const DECODE_AHEAD: u64 = 48;
 /// otherwise run out.
 const EXTRA_HW_FRAMES: i32 = 4;
 
-/// The same for D3D12VA, whose frames stay in the GPU for the screens to read: each is held by the
+/// The same for a decoder whose frames stay in the GPU for the screens to read: each is held by the
 /// frames in flight, the screens' last draws and the newest one decoded.
-const EXTRA_D3D12_FRAMES: i32 = 16;
+const EXTRA_SHARED_FRAMES: i32 = 16;
 
 /// FFmpeg's name of the D3D12VA device (see `XHAPE_D3D12_DECODE`).
 const D3D12: &str = "d3d12va";
+
+/// FFmpeg's name of the VA-API device (see `XHAPE_DMABUF_DECODE`).
+const VAAPI: &str = "vaapi";
+
+/// Whether the frames of a decoder stay in the GPU, for the screens to open.
+fn stays_in_gpu(decoding: Decoding) -> bool {
+    match decoding {
+        Decoding::Hardware(D3D12) => true,
+        Decoding::Hardware(VAAPI) => xhape_core::dmabuf_decode_requested(),
+        _ => false,
+    }
+}
 
 /// Clips opened on D3D12VA, clips that went on without it, and frames copied to memory (by the
 /// decoder when it could not share them, and by a screen that could not open them), since the app
@@ -61,7 +77,7 @@ pub struct D3d12Stats {
 }
 
 /// A screen copied a shared frame to memory.
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "linux"))]
 pub(crate) fn count_screen_copy() {
     D3D12_SCREEN_COPIES.fetch_add(1, AtomicOrdering::Relaxed);
 }
@@ -304,9 +320,9 @@ pub struct VideoFile {
     /// Worker-local counters; taking a sample needs no lock or atomic on the decoder hot path.
     seeks: u64,
     source_pictures: u64,
-    /// Keeps the frames of a D3D12VA decoder in the GPU, as shared pictures.
-    #[cfg(windows)]
-    sharer: Option<crate::d3d12::Sharer>,
+    /// Keeps the frames of a D3D12VA or VA-API decoder in the GPU, as shared pictures.
+    #[cfg(any(windows, target_os = "linux"))]
+    sharer: Option<Sharer>,
 }
 
 impl VideoFile {
@@ -431,8 +447,8 @@ impl VideoFile {
             transfer_nanos: 0,
             seeks: 0,
             source_pictures: 0,
-            #[cfg(windows)]
-            sharer: (decoding == Decoding::Hardware(D3D12)).then(Default::default),
+            #[cfg(any(windows, target_os = "linux"))]
+            sharer: stays_in_gpu(decoding).then(Default::default),
         })
     }
 
@@ -470,7 +486,7 @@ impl VideoFile {
             .parameters();
         (self.decoder, self.decoding) = open_decoder(parameters, hardware, false)?;
         self.gpu = hardware && self.decoding != Decoding::Software;
-        #[cfg(windows)]
+        #[cfg(any(windows, target_os = "linux"))]
         {
             self.sharer = None;
         }
@@ -752,8 +768,8 @@ impl VideoFile {
     }
 
     fn convert(&mut self, index: u64, picture: &frame::Video) -> Result<Frame, VideoError> {
-        // A D3D12VA frame stays in its texture, for the screens to open.
-        #[cfg(windows)]
+        // A D3D12VA or VA-API frame stays in its texture, for the screens to open.
+        #[cfg(any(windows, target_os = "linux"))]
         if self.output.is_none()
             && let Some(frame) = self.share(index, picture)
         {
@@ -857,8 +873,8 @@ impl VideoFile {
 }
 
 impl VideoFile {
-    /// `picture` kept in its D3D12 texture; `None` when it is copied to memory instead.
-    #[cfg(windows)]
+    /// `picture` kept in the texture it was decoded into; `None` when it is copied to memory instead.
+    #[cfg(any(windows, target_os = "linux"))]
     fn share(&mut self, index: u64, picture: &frame::Video) -> Option<Frame> {
         let sharer = self.sharer.as_mut()?;
         let started = Instant::now();
@@ -1149,8 +1165,8 @@ fn open_decoder(
     unsafe {
         let raw = context.as_mut_ptr();
         (*raw).hw_device_ctx = device;
-        (*raw).extra_hw_frames = if name == D3D12 {
-            EXTRA_D3D12_FRAMES
+        (*raw).extra_hw_frames = if stays_in_gpu(Decoding::Hardware(name)) {
+            EXTRA_SHARED_FRAMES
         } else {
             EXTRA_HW_FRAMES
         };
@@ -1245,6 +1261,13 @@ fn gpu_device(
             if kind == AVHWDeviceType::AV_HWDEVICE_TYPE_VAAPI && !crate::libva::ready() {
                 return None;
             }
+            #[cfg(target_os = "linux")]
+            let node = (kind == AVHWDeviceType::AV_HWDEVICE_TYPE_VAAPI
+                && xhape_core::dmabuf_decode_requested())
+            .then(crate::vaapi::screens_node)
+            .flatten();
+            #[cfg(not(target_os = "linux"))]
+            let node: Option<std::ffi::CString> = None;
             let mut device = std::ptr::null_mut();
             let mut options = ffmpeg_next::Dictionary::new();
             if kind == AVHWDeviceType::AV_HWDEVICE_TYPE_VAAPI {
@@ -1252,14 +1275,19 @@ fn gpu_device(
                 options.set("connection_type", "drm");
             }
             // SAFETY: on success `device` is a new reference that the caller owns. The options are only read.
-            let opened = unsafe {
+            let mut open = |node: *const std::ffi::c_char| unsafe {
                 ffmpeg_next::ffi::av_hwdevice_ctx_create(
                     &mut device,
                     kind,
-                    std::ptr::null(),
+                    node,
                     options.as_mut_ptr(),
                     0,
                 )
+            };
+            // The GPU of the screens, and the first that serves when it has no VA-API.
+            let opened = match &node {
+                Some(node) if open(node.as_ptr()) >= 0 => 0,
+                _ => open(std::ptr::null()),
             };
             if opened < 0 || device.is_null() {
                 return None;

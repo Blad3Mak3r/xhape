@@ -10,9 +10,8 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, OnceLock};
 
 use ffmpeg_next::ffi::{
-    AVBufferRef, AVFrame, AVHWDeviceContext, AVHWDeviceType, AVPixelFormat, av_buffer_unref,
-    av_frame_clone, av_frame_free, av_hwdevice_ctx_alloc, av_hwdevice_ctx_init,
-    av_hwframe_transfer_data,
+    AVBufferRef, AVHWDeviceContext, AVHWDeviceType, AVPixelFormat, av_buffer_unref,
+    av_hwdevice_ctx_alloc, av_hwdevice_ctx_init,
 };
 use ffmpeg_next::frame;
 use windows::Win32::Foundation::{CloseHandle, HANDLE, WAIT_OBJECT_0};
@@ -30,6 +29,8 @@ use windows::Win32::Graphics::Dxgi::{
 use windows::Win32::System::Threading::WaitForSingleObject;
 use windows::core::{Interface, PCWSTR};
 use xhape_core::{SharedFormat, SharedPicture, Yuv420};
+
+use crate::held::Held;
 
 /// `AVD3D12VADeviceContext`.
 #[repr(C)]
@@ -118,21 +119,6 @@ impl Drop for Handle {
     }
 }
 
-/// An FFmpeg frame reference, which keeps its texture out of the decoder's pool.
-struct Held(*mut AVFrame);
-
-// SAFETY: the frame is only read, and FFmpeg's reference counts are atomic.
-unsafe impl Send for Held {}
-// SAFETY: as above.
-unsafe impl Sync for Held {}
-
-impl Drop for Held {
-    fn drop(&mut self) {
-        // SAFETY: the reference is ours, freed once.
-        unsafe { av_frame_free(&mut self.0) };
-    }
-}
-
 /// A decoded frame in its D3D12 texture.
 #[derive(Debug)]
 struct Picture {
@@ -150,12 +136,6 @@ struct Picture {
 impl std::fmt::Debug for Handle {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("Handle").field("key", &self.key).finish()
-    }
-}
-
-impl std::fmt::Debug for Held {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str("Held")
     }
 }
 
@@ -185,23 +165,8 @@ impl SharedPicture for Picture {
     }
 
     fn planes(&self) -> Option<Arc<[u8]>> {
-        self.planes
-            .get_or_init(|| {
-                crate::decode::count_screen_copy();
-                let mut memory = frame::Video::empty();
-                // SAFETY: both frames are valid; FFmpeg allocates `memory`'s buffers.
-                let copied =
-                    unsafe { av_hwframe_transfer_data(memory.as_mut_ptr(), self.frame.0, 0) >= 0 };
-                copied.then(|| {
-                    crate::decode::pack_semi_planar(
-                        [memory.data(0), memory.data(1)],
-                        [memory.stride(0), memory.stride(1)],
-                        self.size,
-                        self.format.wide,
-                    )
-                })
-            })
-            .clone()
+        let copy = || self.frame.planes(self.size, self.format.wide);
+        self.planes.get_or_init(copy).clone()
     }
 }
 
@@ -234,12 +199,12 @@ impl Sharer {
         }
         // SAFETY: `picture` is a valid frame; a D3D12 one points to an `AVD3D12VAFrame` in `data[0]`,
         // which its buffer keeps alive.
-        let (raw, source) = unsafe {
+        let source = unsafe {
             let raw = picture.as_ptr();
             if (*raw).format != AVPixelFormat::AV_PIX_FMT_D3D12 as i32 {
                 return None;
             }
-            (raw, (*raw).data[0].cast::<Frame>().as_ref()?)
+            (*raw).data[0].cast::<Frame>().as_ref()?
         };
         // SAFETY: the interface pointers of the frame are valid while the frame is.
         let (texture, fence) = unsafe {
@@ -291,13 +256,8 @@ impl Sharer {
                 handle
             }
         };
-        // SAFETY: `raw` is a valid frame; the clone is a new reference to it.
-        let held = Held(unsafe { av_frame_clone(raw) });
-        if held.0.is_null() {
-            return None;
-        }
         Some(Arc::new(Picture {
-            frame: held,
+            frame: Held::new(picture)?,
             handle,
             layer: u32::try_from(source.subresource_index).ok()?,
             size: (picture.width(), picture.height()),

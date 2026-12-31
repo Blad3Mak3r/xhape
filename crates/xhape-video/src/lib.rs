@@ -13,6 +13,8 @@ mod generate;
 mod grid;
 mod hap;
 mod haptex;
+#[cfg(any(windows, target_os = "linux"))]
+mod held;
 mod layers;
 #[cfg(target_os = "linux")]
 mod libva;
@@ -23,6 +25,8 @@ mod reverse;
 mod sequence;
 mod still;
 mod thumbs;
+#[cfg(target_os = "linux")]
+mod vaapi;
 
 pub use audio::{AudioReader, audio_wav, sound_info};
 pub use deck::{
