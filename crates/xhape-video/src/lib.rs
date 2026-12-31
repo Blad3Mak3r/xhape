@@ -5,6 +5,8 @@
 
 mod audio;
 #[cfg(windows)]
+mod d3d11;
+#[cfg(windows)]
 mod d3d12;
 mod deck;
 mod decode;

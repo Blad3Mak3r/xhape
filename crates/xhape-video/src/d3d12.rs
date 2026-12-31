@@ -15,7 +15,7 @@ use ffmpeg_next::ffi::{
     av_hwframe_transfer_data,
 };
 use ffmpeg_next::frame;
-use windows::Win32::Foundation::{CloseHandle, HANDLE, WAIT_OBJECT_0};
+use windows::Win32::Foundation::{CloseHandle, HANDLE, LUID, WAIT_OBJECT_0};
 use windows::Win32::Graphics::Direct3D::D3D_FEATURE_LEVEL_11_0;
 use windows::Win32::Graphics::Direct3D12::{
     D3D12_HEAP_FLAG_SHARED, D3D12_RESOURCE_DIMENSION_TEXTURE2D, D3D12CreateDevice, ID3D12Device,
@@ -62,7 +62,7 @@ struct Frame {
 const _: () = assert!(size_of::<DeviceContext>() == 48 && size_of::<Frame>() == 48);
 
 /// How long a frame's decode may take to finish before it is copied the slow way instead.
-const WAIT_MS: u32 = 1000;
+pub(crate) const WAIT_MS: u32 = 1000;
 
 /// A D3D12VA device on the adapter wgpu prefers (the high performance one) whose frames can be shared
 /// with other devices: the heaps of FFmpeg's frames take the device's heap flags.
@@ -100,10 +100,21 @@ pub(crate) fn device() -> Option<*mut AVBufferRef> {
 static NEXT_KEY: AtomicU64 = AtomicU64::new(1);
 
 /// A texture's NT handle, closed when the last picture of the texture is gone.
-struct Handle {
+pub(crate) struct Handle {
     raw: isize,
     key: u64,
     luid: u64,
+}
+
+impl Handle {
+    /// Takes over `raw`, a handle of a texture on the adapter `luid`.
+    pub(crate) fn new(raw: HANDLE, luid: LUID) -> Self {
+        Self {
+            raw: raw.0 as isize,
+            key: NEXT_KEY.fetch_add(1, Ordering::Relaxed),
+            luid: (u64::from(luid.HighPart as u32) << 32) | u64::from(luid.LowPart),
+        }
+    }
 }
 
 impl Drop for Handle {
@@ -128,7 +139,7 @@ impl Drop for Held {
     }
 }
 
-/// A decoded frame in its D3D12 texture.
+/// A decoded frame in its D3D12 texture, or in a D3D11 one (see [`crate::d3d11`]).
 #[derive(Debug)]
 struct Picture {
     frame: Held,
@@ -229,12 +240,12 @@ impl Sharer {
         }
         // SAFETY: `picture` is a valid frame; a D3D12 one points to an `AVD3D12VAFrame` in `data[0]`,
         // which its buffer keeps alive.
-        let (raw, source) = unsafe {
+        let source = unsafe {
             let raw = picture.as_ptr();
             if (*raw).format != AVPixelFormat::AV_PIX_FMT_D3D12 as i32 {
                 return None;
             }
-            (raw, (*raw).data[0].cast::<Frame>().as_ref()?)
+            (*raw).data[0].cast::<Frame>().as_ref()?
         };
         // SAFETY: the interface pointers of the frame are valid while the frame is.
         let (texture, fence) = unsafe {
@@ -286,25 +297,42 @@ impl Sharer {
                 handle
             }
         };
-        // SAFETY: `raw` is a valid frame; the clone is a new reference to it.
-        let held = Held(unsafe { av_frame_clone(raw) });
-        if held.0.is_null() {
-            return None;
-        }
-        Some(Arc::new(Picture {
-            frame: held,
+        shared_picture(
+            picture,
             handle,
-            layer: u32::try_from(source.subresource_index).ok()?,
-            size: (picture.width(), picture.height()),
-            texture: (
+            u32::try_from(source.subresource_index).ok()?,
+            (
                 u32::try_from(desc.Width).ok()?,
                 desc.Height,
                 u32::from(desc.DepthOrArraySize),
             ),
-            format: format(wide),
-            planes: OnceLock::new(),
-        }))
+            format(wide),
+        )
     }
+}
+
+/// `picture`, a frame on the GPU, as the one in `layer` of the texture `handle` opens, of the size `texture`.
+pub(crate) fn shared_picture(
+    picture: &frame::Video,
+    handle: Arc<Handle>,
+    layer: u32,
+    texture: (u32, u32, u32),
+    format: Yuv420,
+) -> Option<Arc<dyn SharedPicture>> {
+    // SAFETY: `picture` is a valid frame; the clone is a new reference to it.
+    let frame = Held(unsafe { av_frame_clone(picture.as_ptr()) });
+    if frame.0.is_null() {
+        return None;
+    }
+    Some(Arc::new(Picture {
+        frame,
+        handle,
+        layer,
+        size: (picture.width(), picture.height()),
+        texture,
+        format,
+        planes: OnceLock::new(),
+    }))
 }
 
 /// An NT handle of `texture` that another device opens, which only a texture in a shared heap has.
@@ -318,11 +346,6 @@ fn make_handle(texture: &ID3D12Resource) -> Option<Arc<Handle>> {
         let raw = device
             .CreateSharedHandle(texture, None, 0x1000_0000, PCWSTR::null())
             .ok()?;
-        let luid = device.GetAdapterLuid();
-        Some(Arc::new(Handle {
-            raw: raw.0 as isize,
-            key: NEXT_KEY.fetch_add(1, Ordering::Relaxed),
-            luid: (u64::from(luid.HighPart as u32) << 32) | u64::from(luid.LowPart),
-        }))
+        Some(Arc::new(Handle::new(raw, device.GetAdapterLuid())))
     }
 }

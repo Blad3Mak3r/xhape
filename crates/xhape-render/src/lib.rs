@@ -40,6 +40,8 @@ mod shared;
 mod silhouette;
 mod timing;
 mod types;
+#[cfg(windows)]
+mod vulkan_import;
 mod ycocg;
 mod yuv;
 
@@ -919,6 +921,18 @@ impl Screen {
     /// The graphics adapter this screen draws through.
     pub fn adapter(&self) -> &Adapter {
         &self.adapter
+    }
+
+    /// What the Vulkan driver declares about opening the decoder's textures (`wide`: P010, else NV12), for the
+    /// trial of [`xhape_core::vulkan_trial`]; `None` on another system or API.
+    pub fn vulkan_import_declared(&self, wide: bool) -> Option<String> {
+        #[cfg(windows)]
+        return vulkan_import::declared(&self.device, wide);
+        #[cfg(not(windows))]
+        {
+            let _ = wide;
+            None
+        }
     }
 
     /// Where the last GPU error is kept.

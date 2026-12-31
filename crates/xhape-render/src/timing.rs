@@ -18,6 +18,10 @@ pub enum ImportRefusal {
     MissingFormat,
     /// Opening the shared handle failed with this HRESULT.
     OpenFailed(i32),
+    /// In the trial of [`xhape_core::vulkan_trial`], the screen is not on Vulkan.
+    NotVulkan,
+    /// In that trial, the Vulkan driver did not open the texture.
+    VulkanRefused,
 }
 
 impl std::fmt::Display for ImportRefusal {
@@ -30,6 +34,8 @@ impl std::fmt::Display for ImportRefusal {
             Self::MissingFormat => {
                 f.write_str("the adapter lacks the NV12/P010 texture format feature")
             }
+            Self::NotVulkan => f.write_str("the screen is not on Vulkan"),
+            Self::VulkanRefused => f.write_str("the Vulkan driver did not open the texture"),
             Self::OpenFailed(code) => {
                 write!(f, "opening the shared handle failed (HRESULT {code:#010x})")
             }
