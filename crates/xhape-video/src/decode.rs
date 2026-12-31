@@ -12,6 +12,7 @@ use std::cmp::Ordering;
 
 use ffmpeg_next::ffi::AVHWDeviceType;
 use ffmpeg_next::util::error::EAGAIN;
+use ffmpeg_next::util::frame::side_data::Type as SideData;
 use ffmpeg_next::{Rational, codec, decoder, frame};
 use thiserror::Error;
 
@@ -754,6 +755,13 @@ impl VideoFile {
     }
 
     fn convert(&mut self, index: u64, picture: &frame::Video) -> Result<Frame, VideoError> {
+        // The next GPU decoder, D3D11VA, adds the grain (see `Self::frame`).
+        if self.decoding == Decoding::Hardware(D3D12)
+            && self.info.codec == "av1"
+            && lacks_grain(picture)
+        {
+            return Err(ffmpeg_next::Error::DecoderNotFound.into());
+        }
         // A D3D12VA frame stays in its texture, for the screens to open.
         #[cfg(windows)]
         if self.output.is_none()
@@ -1147,6 +1155,7 @@ fn open_decoder(
     // one the owner's 4K and 1080p clips took about 400 MiB less on Windows and played as before.
     set_threads(&mut context, thread_override().unwrap_or(1));
     let h264 = context.id() == codec::Id::H264;
+    let av1 = context.id() == codec::Id::AV1;
     // SAFETY: the context is not open yet; it takes over the device reference and frees it.
     unsafe {
         let raw = context.as_mut_ptr();
@@ -1156,6 +1165,10 @@ fn open_decoder(
         } else {
             EXTRA_HW_FRAMES
         };
+        if name == D3D12 && av1 {
+            // Its pictures then say when they lack their film grain (see `lacks_grain`).
+            (*raw).export_side_data |= ffmpeg_next::ffi::AV_CODEC_EXPORT_DATA_FILM_GRAIN;
+        }
         if h264 {
             // Phone videos are tagged Baseline (not Constrained Baseline) without using FMO or
             // ASO, so GPUs decode them; FFmpeg's hwaccels refuse the profile unless told not to
@@ -1180,14 +1193,32 @@ fn open_decoder(
     }
 }
 
-/// Whether `context` is an H.264 profile that GPUs do not decode: High 4:2:2 (122), High 4:4:4
+/// Whether `picture`, decoded with its film grain parameters exported, still has to get that grain, which AV1
+/// adds after decoding: FFmpeg's D3D12VA leaves it out.
+fn lacks_grain(picture: &frame::Video) -> bool {
+    picture.side_data(SideData::FILM_GRAIN_PARAMS).is_some()
+}
+
+/// The least width and height given to a GPU: the largest minimum of NVIDIA's decoders (HEVC). On an RTX 4080 a
+/// 64x36 AV1 or VP9 file took D3D12VA away from all the files open, and one this small costs the CPU nothing.
+const GPU_MIN_SIDE: i32 = 144;
+
+/// Whether GPUs do not decode the video of `context`: it is too small for them (see [`GPU_MIN_SIDE`]), or
+/// an H.264 profile that they do not take: High 4:2:2 (122), High 4:4:4
 /// Predictive (244, which lossless files use) and CAVLC 4:4:4 Intra (44). With the profile
 /// mismatch allowed, drivers accept them and give wrong pictures, so they decode on the CPU.
 fn gpu_cannot_decode(context: &CodecContext) -> bool {
     const UNSUPPORTED: [i32; 3] = [44, 122, 244];
-    // SAFETY: the context is valid; `profile` is a plain field.
-    let profile = unsafe { (*context.as_ptr()).profile };
-    context.id() == codec::Id::H264 && UNSUPPORTED.contains(&profile)
+    // SAFETY: the context is valid; these are plain fields.
+    let (profile, width, height) = unsafe {
+        let raw = context.as_ptr();
+        ((*raw).profile, (*raw).width, (*raw).height)
+    };
+    // A size of 0 is one the file does not say: the decoder finds it.
+    let small = |side| (1..GPU_MIN_SIDE).contains(&side);
+    small(width)
+        || small(height)
+        || (context.id() == codec::Id::H264 && UNSUPPORTED.contains(&profile))
 }
 
 /// The version of libavcodec in FFmpeg 9.1.
@@ -1357,6 +1388,30 @@ mod tests {
             let config = unsafe { ffmpeg_next::ffi::avcodec_get_hw_config(decoder.as_ptr(), 0) };
             assert!(!config.is_null(), "{}", decoder.name());
         }
+    }
+
+    #[test]
+    fn a_video_too_small_for_a_gpu_should_stay_on_the_cpu() {
+        crate::init().unwrap();
+        let refused = |width, height| {
+            let mut context = CodecContext::new_with_codec(gpu_decoder(codec::Id::AV1).unwrap());
+            // SAFETY: the context is not open; these are plain fields.
+            unsafe {
+                (*context.as_mut_ptr()).width = width;
+                (*context.as_mut_ptr()).height = height;
+            }
+            gpu_cannot_decode(&context)
+        };
+        assert!(refused(64, 36) && refused(1920, 100) && refused(100, 1080));
+        assert!(!refused(144, 144) && !refused(3840, 2160) && !refused(0, 0));
+    }
+
+    #[test]
+    fn a_picture_with_grain_left_to_add_should_be_told_apart() {
+        let mut picture = frame::Video::new(Pixel::NV12, 16, 16);
+        assert!(!lacks_grain(&picture));
+        picture.new_side_data(SideData::FILM_GRAIN_PARAMS, 8);
+        assert!(lacks_grain(&picture));
     }
 
     /// FFmpeg's AV1 decoder has no pictures of its own to give when the GPU refuses the file.

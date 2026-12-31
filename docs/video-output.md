@@ -335,6 +335,8 @@ server does, and the `.xhape` stays small. Moving the show to another computer t
 Xhape decodes H.264, HEVC, VP9 and AV1 clips on the graphics card when the computer has a decoder for them (Direct3D 12 or 11
 on Windows, VideoToolbox on macOS, VA-API or NVIDIA on Linux), which leaves the processor free and plays large
 files smoothly. When the card cannot take a file, it is decoded on the processor instead, without a break.
+So are videos less than 144 pixels wide or high, which cards do not take.
+On Windows, AV1 files with film grain use Direct3D 11, which adds the grain.
 **Preferences > Outputs > Video** says which one is in use while a clip is open.
 
 ## Running the show
