@@ -47,6 +47,9 @@ pub(crate) struct Shared {
     copiers: Vec<(wgpu::TextureFormat, wgpu::util::TextureBlitter)>,
     #[cfg(windows)]
     opened: std::collections::HashMap<u64, Opened>,
+    /// The textures a Vulkan screen opened, with the draw that last read each (see [`crate::vulkan_import`]).
+    #[cfg(windows)]
+    opened_vulkan: std::collections::HashMap<u64, (wgpu::Texture, u64)>,
 }
 
 #[cfg(windows)]
@@ -64,6 +67,9 @@ struct Opened {
 pub(crate) fn backend() -> Option<wgpu::Backends> {
     static CHOICE: std::sync::OnceLock<Option<wgpu::Backends>> = std::sync::OnceLock::new();
     *CHOICE.get_or_init(|| {
+        if xhape_core::vulkan_trial().is_some() {
+            return Some(wgpu::Backends::VULKAN);
+        }
         if !cfg!(windows)
             || !xhape_core::d3d12_decode_requested()
             || wgpu::Backends::from_env().is_some()
@@ -81,12 +87,29 @@ pub(crate) fn backend() -> Option<wgpu::Backends> {
 
 /// The features a screen asks of the adapter to open pictures, where it has them.
 pub(crate) fn features(adapter: &wgpu::Adapter) -> wgpu::Features {
+    #[cfg(windows)]
+    if xhape_core::vulkan_trial().is_some() {
+        return adapter.features() & crate::vulkan_import::FEATURES;
+    }
     if cfg!(windows) && xhape_core::d3d12_decode_requested() {
         adapter.features()
             & (wgpu::Features::TEXTURE_FORMAT_NV12 | wgpu::Features::TEXTURE_FORMAT_P010)
     } else {
         wgpu::Features::empty()
     }
+}
+
+/// The device of a screen that opens the images of Vulkan Video, in that trial.
+pub(crate) fn trial_device(
+    adapter: &wgpu::Adapter,
+    descriptor: &wgpu::DeviceDescriptor<'_>,
+) -> Option<Result<(wgpu::Device, wgpu::Queue), wgpu::RequestDeviceError>> {
+    #[cfg(windows)]
+    if xhape_core::vulkan_trial() == Some(xhape_core::VulkanTrial::Video) {
+        return crate::vulkan_import::request_device(adapter, descriptor);
+    }
+    let _ = (adapter, descriptor);
+    None
 }
 
 impl Shared {
@@ -104,6 +127,9 @@ impl Shared {
         #[cfg(windows)]
         self.opened
             .retain(|_, opened| opened.used + 2 * KEEP_FRAMES >= frame);
+        #[cfg(windows)]
+        self.opened_vulkan
+            .retain(|_, (_, used)| *used + 2 * KEEP_FRAMES >= frame);
     }
 
     /// The pictures opened and the ones not opened since the last call.
@@ -175,6 +201,9 @@ impl Shared {
         use wgpu::{Features, TextureAspect, TextureFormat};
         use xhape_core::SharedFormat;
 
+        if xhape_core::vulkan_trial().is_some() {
+            return self.import_vulkan(device, picture);
+        }
         let (texture_format, needs) = match picture.format() {
             SharedFormat::Yuv(format) if format.wide => (
                 TextureFormat::P010,
@@ -187,29 +216,7 @@ impl Shared {
         if !device.features().contains(needs) {
             return Err(ImportRefusal::MissingFormat);
         }
-        let resource = self.open(
-            device,
-            picture.handle(),
-            picture.key(),
-            picture.adapter_luid(),
-        )?;
-        let frame = self.frame;
-        let opened = self.opened.get_mut(&picture.key());
-        let read = opened.map(|opened| &mut opened.read);
-        let made = || {
-            wrap(
-                device,
-                resource,
-                texture_format,
-                picture.texture_size(),
-                wgpu::TextureUsages::TEXTURE_BINDING,
-            )
-        };
-        let texture = match read {
-            Some(Some((at, texture))) if *at == frame => texture.clone(),
-            Some(read) => read.insert((frame, made())).1.clone(),
-            None => made(),
-        };
+        let texture = self.open_dx12(device, picture, texture_format)?;
         let view = |aspect, format| {
             texture.create_view(&wgpu::TextureViewDescriptor {
                 label: Some("shared picture"),
@@ -244,6 +251,136 @@ impl Shared {
         Ok(imported)
     }
 
+    /// The texture of `picture`, made again for each draw.
+    #[cfg(windows)]
+    fn open_dx12(
+        &mut self,
+        device: &wgpu::Device,
+        picture: &Arc<dyn SharedPicture>,
+        format: wgpu::TextureFormat,
+    ) -> Result<wgpu::Texture, ImportRefusal> {
+        let resource = self.open(
+            device,
+            picture.handle(),
+            picture.key(),
+            picture.adapter_luid(),
+        )?;
+        let frame = self.frame;
+        let opened = self.opened.get_mut(&picture.key());
+        let read = opened.map(|opened| &mut opened.read);
+        let made = || {
+            wrap(
+                device,
+                resource,
+                format,
+                picture.texture_size(),
+                wgpu::TextureUsages::TEXTURE_BINDING,
+            )
+        };
+        Ok(match read {
+            Some(Some((at, texture))) if *at == frame => texture.clone(),
+            Some(read) => read.insert((frame, made())).1.clone(),
+            None => made(),
+        })
+    }
+
+    /// `picture`, whose planes are in a texture each or in a Vulkan image, on a Vulkan screen.
+    #[cfg(windows)]
+    fn import_vulkan(
+        &mut self,
+        device: &wgpu::Device,
+        picture: &Arc<dyn SharedPicture>,
+    ) -> Result<Imported, ImportRefusal> {
+        use wgpu::TextureFormat;
+
+        let luid = crate::vulkan_import::adapter_luid(device).ok_or(ImportRefusal::NotVulkan)?;
+        if luid != picture.adapter_luid() {
+            return Err(ImportRefusal::OtherAdapter);
+        }
+        let (key, handle) = (picture.key(), picture.handle());
+        let (width, height, _) = picture.texture_size();
+        let to_read = wgpu::TextureUsages::TEXTURE_BINDING;
+        let mut open = |key, handle, format, size| {
+            let texture = self.open_vulkan(key, || {
+                crate::vulkan_import::open(device, handle, format, size, to_read)
+            })?;
+            Ok(texture.create_view(&Default::default()))
+        };
+        let format = match picture.format() {
+            xhape_core::SharedFormat::Yuv(format) => format,
+            colours => {
+                let format = if colours == xhape_core::SharedFormat::Rgba {
+                    TextureFormat::Rgba8UnormSrgb
+                } else {
+                    TextureFormat::Bgra8UnormSrgb
+                };
+                let view = open(key, handle, format, (width, height))?;
+                self.held.push_back((self.frame, Arc::clone(picture)));
+                return Ok(Imported::Colours(view));
+            }
+        };
+        let formats = if format.wide {
+            [TextureFormat::R16Unorm, TextureFormat::Rg16Unorm]
+        } else {
+            [TextureFormat::R8Unorm, TextureFormat::Rg8Unorm]
+        };
+        if format.wide
+            && !device
+                .features()
+                .contains(wgpu::Features::TEXTURE_FORMAT_16BIT_NORM)
+        {
+            return Err(ImportRefusal::MissingFormat);
+        }
+        let (luma, chroma) = if let Some(image) = picture.vulkan() {
+            let texture = self.open_vulkan(key, || {
+                crate::vulkan_import::open_image(device, handle, image, format.wide)
+            })?;
+            let plane = |aspect, format| {
+                texture.create_view(&wgpu::TextureViewDescriptor {
+                    label: Some("shared picture"),
+                    format: Some(format),
+                    aspect,
+                    ..Default::default()
+                })
+            };
+            (
+                plane(wgpu::TextureAspect::Plane0, formats[0]),
+                plane(wgpu::TextureAspect::Plane1, formats[1]),
+            )
+        } else {
+            // A Direct3D texture with both planes is not to be opened: see `xhape-video`'s `planes.rs`.
+            let (chroma, chroma_key) = picture.chroma().ok_or(ImportRefusal::MissingFormat)?;
+            let half = (width.div_ceil(2), height.div_ceil(2));
+            (
+                open(key, handle, formats[0], (width, height))?,
+                open(chroma_key, chroma, formats[1], half)?,
+            )
+        };
+        self.held.push_back((self.frame, Arc::clone(picture)));
+        Ok(Imported::Planes {
+            luma,
+            chroma,
+            format,
+        })
+    }
+
+    /// The texture `key` on a Vulkan screen, opened once for as long as it is used.
+    #[cfg(windows)]
+    fn open_vulkan(
+        &mut self,
+        key: u64,
+        open: impl FnOnce() -> Result<wgpu::Texture, ImportRefusal>,
+    ) -> Result<wgpu::Texture, ImportRefusal> {
+        if let Some((texture, used)) = self.opened_vulkan.get_mut(&key) {
+            *used = self.frame;
+            return Ok(texture.clone());
+        }
+        let texture = open()?;
+        self.opened_vulkan
+            .insert(key, (texture.clone(), self.frame));
+        Ok(texture)
+    }
+
     /// `target` as a texture to draw into.
     #[cfg(windows)]
     pub(crate) fn target(
@@ -251,6 +388,20 @@ impl Shared {
         device: &wgpu::Device,
         target: &SharedTarget,
     ) -> Result<wgpu::Texture, ImportRefusal> {
+        if xhape_core::vulkan_trial().is_some() {
+            if adapter_luid(device) != Some(target.adapter_luid) {
+                return Err(ImportRefusal::OtherAdapter);
+            }
+            return self.open_vulkan(target.key, || {
+                crate::vulkan_import::open(
+                    device,
+                    target.handle,
+                    TARGET_FORMAT,
+                    target.size,
+                    wgpu::TextureUsages::RENDER_ATTACHMENT,
+                )
+            });
+        }
         let resource = self.open(device, target.handle, target.key, target.adapter_luid)?;
         Ok(wrap(
             device,
@@ -321,9 +472,12 @@ impl Shared {
 /// What a [`SharedTarget`] is drawn as.
 pub(crate) const TARGET_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Bgra8UnormSrgb;
 
-/// The adapter of `device` (a Windows LUID, high part first), when it is a DX12 one.
+/// The adapter of `device` (a Windows LUID, high part first), when it is a DX12 one, or of Vulkan in its trial.
 #[cfg(windows)]
 pub(crate) fn adapter_luid(device: &wgpu::Device) -> Option<u64> {
+    if xhape_core::vulkan_trial().is_some() {
+        return crate::vulkan_import::adapter_luid(device);
+    }
     raw_device(device).map(|raw| luid_of(&raw))
 }
 

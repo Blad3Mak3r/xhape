@@ -40,6 +40,8 @@ mod shared;
 mod silhouette;
 mod timing;
 mod types;
+#[cfg(windows)]
+mod vulkan_import;
 mod ycocg;
 mod yuv;
 
@@ -482,12 +484,15 @@ fn request_device(
     required_features |= available & wgpu::Features::TEXTURE_COMPRESSION_BC;
     required_features |= available & wgpu::Features::TEXTURE_FORMAT_16BIT_NORM;
     required_features |= shared::features(adapter);
-    let (device, queue) = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
+    let descriptor = wgpu::DeviceDescriptor {
         label: Some("xhape-render"),
         required_features,
         memory_hints,
         ..Default::default()
-    }))?;
+    };
+    let trial = shared::trial_device(adapter, &descriptor);
+    let (device, queue) =
+        trial.unwrap_or_else(|| pollster::block_on(adapter.request_device(&descriptor)))?;
     if let Some(luid) = shared::adapter_luid(&device) {
         xhape_core::set_screens_adapter(luid);
     }

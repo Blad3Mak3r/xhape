@@ -88,6 +88,26 @@ fn d3d12_device() -> Option<*mut ffmpeg_next::ffi::AVBufferRef> {
     crate::d3d12::device()
 }
 
+/// FFmpeg's name of the Vulkan device.
+#[cfg(windows)]
+const VULKAN: &str = "vulkan";
+
+/// Whether to decode with Vulkan Video, for the trial of [`xhape_core::vulkan_trial`].
+fn vulkan_video() -> bool {
+    xhape_core::vulkan_trial() == Some(xhape_core::VulkanTrial::Video)
+}
+
+/// The Vulkan device of that trial.
+#[cfg(windows)]
+fn vulkan_device() -> Option<*mut ffmpeg_next::ffi::AVBufferRef> {
+    crate::vulkan::device()
+}
+
+#[cfg(not(windows))]
+fn vulkan_device() -> Option<*mut ffmpeg_next::ffi::AVBufferRef> {
+    None
+}
+
 /// FFmpeg's D3D12VA device type, which only Windows uses (older FFmpeg headers do not have it).
 #[cfg(windows)]
 fn d3d12_kind() -> Option<AVHWDeviceType> {
@@ -307,6 +327,9 @@ pub struct VideoFile {
     /// Keeps the frames of a D3D12VA decoder in the GPU, as shared pictures.
     #[cfg(windows)]
     sharer: Option<crate::d3d12::Sharer>,
+    /// The same of a Vulkan Video decoder, in the trial of [`xhape_core::vulkan_trial`].
+    #[cfg(windows)]
+    vulkan: Option<Box<crate::vulkan::Sharer>>,
 }
 
 impl VideoFile {
@@ -433,6 +456,8 @@ impl VideoFile {
             source_pictures: 0,
             #[cfg(windows)]
             sharer: (decoding == Decoding::Hardware(D3D12)).then(Default::default),
+            #[cfg(windows)]
+            vulkan: (decoding == Decoding::Hardware(VULKAN)).then(Default::default),
         })
     }
 
@@ -473,6 +498,7 @@ impl VideoFile {
         #[cfg(windows)]
         {
             self.sharer = None;
+            self.vulkan = None;
         }
         self.scaler = None;
         self.ahead = None;
@@ -860,12 +886,17 @@ impl VideoFile {
     /// `picture` kept in its D3D12 texture; `None` when it is copied to memory instead.
     #[cfg(windows)]
     fn share(&mut self, index: u64, picture: &frame::Video) -> Option<Frame> {
-        let sharer = self.sharer.as_mut()?;
+        if self.sharer.is_none() && self.vulkan.is_none() {
+            return None;
+        }
         let started = Instant::now();
         let (width, height) = (picture.width(), picture.height());
-        let shared = sharer.share(picture, |wide| {
-            yuv_format(picture.color_space(), picture.color_range(), height, wide)
-        });
+        let format = |wide| yuv_format(picture.color_space(), picture.color_range(), height, wide);
+        let shared = match (&mut self.sharer, &mut self.vulkan) {
+            (Some(sharer), _) => sharer.share(picture, format),
+            (None, Some(sharer)) => sharer.share(picture, format),
+            (None, None) => None,
+        };
         self.transfer_nanos = u64::try_from(started.elapsed().as_nanos()).unwrap_or(u64::MAX);
         let Some(shared) = shared else {
             D3D12_FRAME_FALLBACKS.fetch_add(1, AtomicOrdering::Relaxed);
@@ -1144,6 +1175,10 @@ fn open_decoder(
     // A GPU decodes the pictures, so the threads would only add pictures and surfaces to hold: with
     // one the owner's 4K and 1080p clips took about 400 MiB less on Windows and played as before.
     set_threads(&mut context, thread_override().unwrap_or(1));
+    #[cfg(windows)]
+    if name == VULKAN {
+        crate::vulkan::note_decodes(&mut context);
+    }
     let h264 = context.id() == codec::Id::H264;
     // SAFETY: the context is not open yet; it takes over the device reference and frees it.
     unsafe {
@@ -1226,7 +1261,8 @@ fn gpu_device(
 ) -> Option<(*mut ffmpeg_next::ffi::AVBufferRef, &'static str)> {
     let decoder = ffmpeg_next::decoder::find(codec)?;
     let method = ffmpeg_next::ffi::AV_CODEC_HW_CONFIG_METHOD_HW_DEVICE_CTX as i32;
-    let first = d3d12.then(d3d12_kind).flatten();
+    let video = vulkan_video().then_some(AVHWDeviceType::AV_HWDEVICE_TYPE_VULKAN);
+    let first = if d3d12 { d3d12_kind() } else { video };
     first.iter().chain(DEVICES).find_map(|&kind| {
         // SAFETY: the configurations are static and read until the first null one.
         let supported = (0..).map_while(|i| unsafe {
@@ -1240,6 +1276,8 @@ fn gpu_device(
         }
         let device = if Some(kind) == d3d12_kind() {
             d3d12_device()?
+        } else if Some(kind) == video {
+            vulkan_device()?
         } else {
             #[cfg(target_os = "linux")]
             if kind == AVHWDeviceType::AV_HWDEVICE_TYPE_VAAPI && !crate::libva::ready() {

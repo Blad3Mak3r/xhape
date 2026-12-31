@@ -9,13 +9,14 @@ use std::ffi::c_void;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, OnceLock};
 
+use crate::planes::Planes;
 use ffmpeg_next::ffi::{
     AVBufferRef, AVFrame, AVHWDeviceContext, AVHWDeviceType, AVPixelFormat, av_buffer_unref,
     av_frame_clone, av_frame_free, av_hwdevice_ctx_alloc, av_hwdevice_ctx_init,
     av_hwframe_transfer_data,
 };
 use ffmpeg_next::frame;
-use windows::Win32::Foundation::{CloseHandle, HANDLE, WAIT_OBJECT_0};
+use windows::Win32::Foundation::{CloseHandle, HANDLE, LUID, WAIT_OBJECT_0};
 use windows::Win32::Graphics::Direct3D::D3D_FEATURE_LEVEL_11_0;
 use windows::Win32::Graphics::Direct3D12::{
     D3D12_HEAP_FLAG_SHARED, D3D12_RESOURCE_DIMENSION_TEXTURE2D, D3D12CreateDevice, ID3D12Device,
@@ -28,7 +29,7 @@ use windows::Win32::Graphics::Dxgi::{
 };
 use windows::Win32::System::Threading::WaitForSingleObject;
 use windows::core::{Interface, PCWSTR};
-use xhape_core::{SharedFormat, SharedPicture, Yuv420};
+use xhape_core::{SharedFormat, SharedPicture, VulkanImage, Yuv420};
 
 /// `AVD3D12VADeviceContext`.
 #[repr(C)]
@@ -62,7 +63,7 @@ struct Frame {
 const _: () = assert!(size_of::<DeviceContext>() == 48 && size_of::<Frame>() == 48);
 
 /// How long a frame's decode may take to finish before it is copied the slow way instead.
-const WAIT_MS: u32 = 1000;
+pub(crate) const WAIT_MS: u32 = 1000;
 
 /// A D3D12VA device on the adapter wgpu prefers (the high performance one) whose frames can be shared
 /// with other devices: the heaps of FFmpeg's frames take the device's heap flags.
@@ -100,10 +101,21 @@ pub(crate) fn device() -> Option<*mut AVBufferRef> {
 static NEXT_KEY: AtomicU64 = AtomicU64::new(1);
 
 /// A texture's NT handle, closed when the last picture of the texture is gone.
-struct Handle {
+pub(crate) struct Handle {
     raw: isize,
     key: u64,
     luid: u64,
+}
+
+impl Handle {
+    /// Takes over `raw`, a handle of a texture on the adapter `luid`.
+    pub(crate) fn new(raw: HANDLE, luid: LUID) -> Self {
+        Self {
+            raw: raw.0 as isize,
+            key: NEXT_KEY.fetch_add(1, Ordering::Relaxed),
+            luid: (u64::from(luid.HighPart as u32) << 32) | u64::from(luid.LowPart),
+        }
+    }
 }
 
 impl Drop for Handle {
@@ -128,16 +140,27 @@ impl Drop for Held {
     }
 }
 
-/// A decoded frame in its D3D12 texture.
+/// Where a decoded frame is.
+#[derive(Debug)]
+pub(crate) struct Source {
+    pub(crate) handle: Arc<Handle>,
+    /// The texture of the chroma, when it is not in the same one.
+    pub(crate) chroma: Option<Arc<Handle>>,
+    /// The Vulkan image, when it is one.
+    pub(crate) image: Option<VulkanImage>,
+    pub(crate) layer: u32,
+    /// The whole texture's width, height and array layers.
+    pub(crate) texture: (u32, u32, u32),
+}
+
+/// A decoded frame in its D3D12 texture, or in one of [`crate::planes`] or [`crate::vulkan`].
 #[derive(Debug)]
 struct Picture {
+    /// Before `frame`, which keeps what it points to.
+    source: Source,
     frame: Held,
-    handle: Arc<Handle>,
-    layer: u32,
     /// The picture's own width and height.
     size: (u32, u32),
-    /// The whole texture's width, height and array layers.
-    texture: (u32, u32, u32),
     format: Yuv420,
     planes: OnceLock<Option<Arc<[u8]>>>,
 }
@@ -156,27 +179,38 @@ impl std::fmt::Debug for Held {
 
 impl SharedPicture for Picture {
     fn handle(&self) -> isize {
-        self.handle.raw
+        self.source.handle.raw
     }
 
     fn key(&self) -> u64 {
-        self.handle.key
+        self.source.handle.key
     }
 
     fn adapter_luid(&self) -> u64 {
-        self.handle.luid
+        self.source.handle.luid
     }
 
     fn texture_size(&self) -> (u32, u32, u32) {
-        self.texture
+        self.source.texture
     }
 
     fn array_layer(&self) -> u32 {
-        self.layer
+        self.source.layer
     }
 
     fn format(&self) -> SharedFormat {
         SharedFormat::Yuv(self.format)
+    }
+
+    fn chroma(&self) -> Option<(isize, u64)> {
+        self.source
+            .chroma
+            .as_ref()
+            .map(|chroma| (chroma.raw, chroma.key))
+    }
+
+    fn vulkan(&self) -> Option<&VulkanImage> {
+        self.source.image.as_ref()
     }
 
     fn planes(&self) -> Option<Arc<[u8]>> {
@@ -205,6 +239,8 @@ impl SharedPicture for Picture {
 pub(crate) struct Sharer {
     /// The handle of each texture, by its address; the texture is held so the address stays its own.
     handles: HashMap<usize, (ID3D12Resource, Arc<Handle>)>,
+    /// Copies the pictures into textures that Vulkan opens, in that trial.
+    planes: Option<Planes>,
     /// A handle could not be made: the frames are not shareable, so none is tried again.
     broken: bool,
 }
@@ -229,12 +265,12 @@ impl Sharer {
         }
         // SAFETY: `picture` is a valid frame; a D3D12 one points to an `AVD3D12VAFrame` in `data[0]`,
         // which its buffer keeps alive.
-        let (raw, source) = unsafe {
+        let source = unsafe {
             let raw = picture.as_ptr();
             if (*raw).format != AVPixelFormat::AV_PIX_FMT_D3D12 as i32 {
                 return None;
             }
-            (raw, (*raw).data[0].cast::<Frame>().as_ref()?)
+            (*raw).data[0].cast::<Frame>().as_ref()?
         };
         // SAFETY: the interface pointers of the frame are valid while the frame is.
         let (texture, fence) = unsafe {
@@ -243,6 +279,11 @@ impl Sharer {
                 ID3D12Fence::from_raw_borrowed(&source.sync.fence)?,
             )
         };
+        if xhape_core::vulkan_trial().is_some() {
+            let shared = self.copy(picture, texture, (fence, source), format);
+            self.broken = shared.is_none();
+            return shared;
+        }
         // SAFETY: the fence and its event belong to the frame; the wait ends by the timeout.
         unsafe {
             if fence.GetCompletedValue() < source.sync.fence_value {
@@ -286,29 +327,75 @@ impl Sharer {
                 handle
             }
         };
-        // SAFETY: `raw` is a valid frame; the clone is a new reference to it.
-        let held = Held(unsafe { av_frame_clone(raw) });
-        if held.0.is_null() {
-            return None;
+        shared_picture(
+            picture,
+            Source {
+                handle,
+                chroma: None,
+                image: None,
+                layer: u32::try_from(source.subresource_index).ok()?,
+                texture: (
+                    u32::try_from(desc.Width).ok()?,
+                    desc.Height,
+                    u32::from(desc.DepthOrArraySize),
+                ),
+            },
+            format(wide),
+        )
+    }
+
+    /// `picture` in textures of its own, a plane in each, once the GPU has copied it.
+    fn copy(
+        &mut self,
+        picture: &frame::Video,
+        texture: &ID3D12Resource,
+        (fence, source): (&ID3D12Fence, &Frame),
+        format: impl FnOnce(bool) -> Yuv420,
+    ) -> Option<Arc<dyn SharedPicture>> {
+        // SAFETY: the texture is valid.
+        let desc = unsafe { texture.GetDesc() };
+        if self.planes.is_none() {
+            self.planes = Some(Planes::new(texture)?);
         }
-        Some(Arc::new(Picture {
-            frame: held,
-            handle,
-            layer: u32::try_from(source.subresource_index).ok()?,
-            size: (picture.width(), picture.height()),
-            texture: (
-                u32::try_from(desc.Width).ok()?,
-                desc.Height,
-                u32::from(desc.DepthOrArraySize),
-            ),
-            format: format(wide),
-            planes: OnceLock::new(),
-        }))
+        let layer = u32::try_from(source.subresource_index).ok()?;
+        let decoded = (fence, source.sync.fence_value);
+        let (luma, chroma) = self
+            .planes
+            .as_mut()?
+            .copy((texture, &desc), layer, decoded)?;
+        let source = Source {
+            handle: luma,
+            chroma: Some(chroma),
+            image: None,
+            layer: 0,
+            texture: (u32::try_from(desc.Width).ok()?, desc.Height, 1),
+        };
+        shared_picture(picture, source, format(desc.Format == DXGI_FORMAT_P010))
     }
 }
 
+/// `picture`, a frame on the GPU that is in `source`.
+pub(crate) fn shared_picture(
+    picture: &frame::Video,
+    source: Source,
+    format: Yuv420,
+) -> Option<Arc<dyn SharedPicture>> {
+    // SAFETY: `picture` is a valid frame; the clone is a new reference to it.
+    let frame = Held(unsafe { av_frame_clone(picture.as_ptr()) });
+    if frame.0.is_null() {
+        return None;
+    }
+    Some(Arc::new(Picture {
+        source,
+        frame,
+        size: (picture.width(), picture.height()),
+        format,
+        planes: OnceLock::new(),
+    }))
+}
+
 /// An NT handle of `texture` that another device opens, which only a texture in a shared heap has.
-fn make_handle(texture: &ID3D12Resource) -> Option<Arc<Handle>> {
+pub(crate) fn make_handle(texture: &ID3D12Resource) -> Option<Arc<Handle>> {
     // SAFETY: the texture is valid; a null name and no attributes make an unnamed handle.
     unsafe {
         let mut device: Option<ID3D12Device> = None;
@@ -318,11 +405,6 @@ fn make_handle(texture: &ID3D12Resource) -> Option<Arc<Handle>> {
         let raw = device
             .CreateSharedHandle(texture, None, 0x1000_0000, PCWSTR::null())
             .ok()?;
-        let luid = device.GetAdapterLuid();
-        Some(Arc::new(Handle {
-            raw: raw.0 as isize,
-            key: NEXT_KEY.fetch_add(1, Ordering::Relaxed),
-            luid: (u64::from(luid.HighPart as u32) << 32) | u64::from(luid.LowPart),
-        }))
+        Some(Arc::new(Handle::new(raw, device.GetAdapterLuid())))
     }
 }

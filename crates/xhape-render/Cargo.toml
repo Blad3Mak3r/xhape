@@ -16,6 +16,17 @@ xhape-project = { path = "../xhape-project" }
 naga = { version = "30", features = ["wgsl-in", "wgsl-out", "glsl-in"] }
 serde_json = "1"
 
+[dev-dependencies]
+xhape-video = { path = "../xhape-video" }
+xhape-hardware = { path = "../xhape-hardware" }
+# Only features the UI has already: others would make the CI build it twice, the second time with no MSVC linker.
+winit = { version = "0.30", default-features = false, features = ["rwh_06", "x11"] }
+
 [target.'cfg(windows)'.dependencies]
+# The version wgpu-hal has, whose Vulkan device it is used with.
+ash = { version = "0.38", default-features = false }
 # The same version as wgpu-hal's, so the D3D12 types are the ones wgpu takes.
 windows = { version = "0.62", features = ["Win32_Foundation", "Win32_Graphics_Direct3D12", "Win32_Graphics_Dxgi_Common"] }
+
+[target.'cfg(windows)'.dev-dependencies]
+windows = { version = "0.62", features = ["Win32_Graphics_Dxgi", "Win32_System_ProcessStatus", "Win32_System_Threading"] }

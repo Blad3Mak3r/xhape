@@ -17,12 +17,16 @@ mod layers;
 #[cfg(target_os = "linux")]
 mod libva;
 mod mapping;
+#[cfg(windows)]
+mod planes;
 mod player;
 mod record;
 mod reverse;
 mod sequence;
 mod still;
 mod thumbs;
+#[cfg(windows)]
+mod vulkan;
 
 pub use audio::{AudioReader, audio_wav, sound_info};
 pub use deck::{
