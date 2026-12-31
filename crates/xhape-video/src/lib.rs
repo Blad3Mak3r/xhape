@@ -5,8 +5,6 @@
 
 mod audio;
 #[cfg(windows)]
-mod d3d11;
-#[cfg(windows)]
 mod d3d12;
 mod deck;
 mod decode;
@@ -19,6 +17,8 @@ mod layers;
 #[cfg(target_os = "linux")]
 mod libva;
 mod mapping;
+#[cfg(windows)]
+mod planes;
 mod player;
 mod record;
 mod reverse;

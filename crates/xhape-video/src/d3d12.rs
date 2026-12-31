@@ -9,6 +9,7 @@ use std::ffi::c_void;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, OnceLock};
 
+use crate::planes::Planes;
 use ffmpeg_next::ffi::{
     AVBufferRef, AVFrame, AVHWDeviceContext, AVHWDeviceType, AVPixelFormat, av_buffer_unref,
     av_frame_clone, av_frame_free, av_hwdevice_ctx_alloc, av_hwdevice_ctx_init,
@@ -152,7 +153,7 @@ pub(crate) struct Source {
     pub(crate) texture: (u32, u32, u32),
 }
 
-/// A decoded frame in its D3D12 texture, or in one of [`crate::d3d11`] or [`crate::vulkan`].
+/// A decoded frame in its D3D12 texture, or in one of [`crate::planes`] or [`crate::vulkan`].
 #[derive(Debug)]
 struct Picture {
     /// Before `frame`, which keeps what it points to.
@@ -238,6 +239,8 @@ impl SharedPicture for Picture {
 pub(crate) struct Sharer {
     /// The handle of each texture, by its address; the texture is held so the address stays its own.
     handles: HashMap<usize, (ID3D12Resource, Arc<Handle>)>,
+    /// Copies the pictures into textures that Vulkan opens, in that trial.
+    planes: Option<Planes>,
     /// A handle could not be made: the frames are not shareable, so none is tried again.
     broken: bool,
 }
@@ -276,6 +279,11 @@ impl Sharer {
                 ID3D12Fence::from_raw_borrowed(&source.sync.fence)?,
             )
         };
+        if xhape_core::vulkan_trial().is_some() {
+            let shared = self.copy(picture, texture, (fence, source), format);
+            self.broken = shared.is_none();
+            return shared;
+        }
         // SAFETY: the fence and its event belong to the frame; the wait ends by the timeout.
         unsafe {
             if fence.GetCompletedValue() < source.sync.fence_value {
@@ -335,6 +343,35 @@ impl Sharer {
             format(wide),
         )
     }
+
+    /// `picture` in textures of its own, a plane in each, once the GPU has copied it.
+    fn copy(
+        &mut self,
+        picture: &frame::Video,
+        texture: &ID3D12Resource,
+        (fence, source): (&ID3D12Fence, &Frame),
+        format: impl FnOnce(bool) -> Yuv420,
+    ) -> Option<Arc<dyn SharedPicture>> {
+        // SAFETY: the texture is valid.
+        let desc = unsafe { texture.GetDesc() };
+        if self.planes.is_none() {
+            self.planes = Some(Planes::new(texture)?);
+        }
+        let layer = u32::try_from(source.subresource_index).ok()?;
+        let decoded = (fence, source.sync.fence_value);
+        let (luma, chroma) = self
+            .planes
+            .as_mut()?
+            .copy((texture, &desc), layer, decoded)?;
+        let source = Source {
+            handle: luma,
+            chroma: Some(chroma),
+            image: None,
+            layer: 0,
+            texture: (u32::try_from(desc.Width).ok()?, desc.Height, 1),
+        };
+        shared_picture(picture, source, format(desc.Format == DXGI_FORMAT_P010))
+    }
 }
 
 /// `picture`, a frame on the GPU that is in `source`.
@@ -358,7 +395,7 @@ pub(crate) fn shared_picture(
 }
 
 /// An NT handle of `texture` that another device opens, which only a texture in a shared heap has.
-fn make_handle(texture: &ID3D12Resource) -> Option<Arc<Handle>> {
+pub(crate) fn make_handle(texture: &ID3D12Resource) -> Option<Arc<Handle>> {
     // SAFETY: the texture is valid; a null name and no attributes make an unnamed handle.
     unsafe {
         let mut device: Option<ID3D12Device> = None;

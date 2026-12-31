@@ -1,5 +1,5 @@
-//! The trial of [`xhape_core::vulkan_trial`]: a Vulkan screen opening the D3D11 textures the decoder's planes are written
-//! to, or the memory of the images that Vulkan Video decodes into. The DX12 way everyone uses is in [`crate::shared`].
+//! The trial of [`xhape_core::vulkan_trial`]: a Vulkan screen opening the Direct3D 12 textures the decoder's planes are
+//! copied to, or the memory of the images that Vulkan Video decodes into. The DX12 way everyone uses is in [`crate::shared`].
 
 use std::ffi::{CStr, c_void};
 
@@ -73,92 +73,39 @@ pub(crate) fn adapter_luid(device: &wgpu::Device) -> Option<u64> {
     (ids.device_luid_valid == vk::TRUE).then(|| u64::from_le_bytes(ids.device_luid))
 }
 
-/// Whether the driver declares that it opens D3D11 textures of `format` and this size to read.
-fn importable(
-    device: &wgpu::hal::vulkan::Device,
-    format: wgpu::TextureFormat,
-    (width, height): (u32, u32),
-) -> bool {
-    let format = match format {
-        wgpu::TextureFormat::R8Unorm => vk::Format::R8_UNORM,
-        wgpu::TextureFormat::Rg8Unorm => vk::Format::R8G8_UNORM,
-        wgpu::TextureFormat::R16Unorm => vk::Format::R16_UNORM,
-        wgpu::TextureFormat::Rg16Unorm => vk::Format::R16G16_UNORM,
-        // A Direct3D one with more planes may be declared and still be read from the wrong place.
-        _ => return false,
-    };
-    let mut external = vk::PhysicalDeviceExternalImageFormatInfo::default()
-        .handle_type(vk::ExternalMemoryHandleTypeFlags::D3D11_TEXTURE);
-    let info = vk::PhysicalDeviceImageFormatInfo2::default()
-        .format(format)
-        .ty(vk::ImageType::TYPE_2D)
-        .tiling(vk::ImageTiling::OPTIMAL)
-        .usage(vk::ImageUsageFlags::SAMPLED)
-        .push_next(&mut external);
-    let mut memory = vk::ExternalImageFormatProperties::default();
-    let mut properties = vk::ImageFormatProperties2::default().push_next(&mut memory);
-    // SAFETY: as in `adapter_luid`.
-    let answer = unsafe {
-        device
-            .shared_instance()
-            .raw_instance()
-            .get_physical_device_image_format_properties2(
-                device.raw_physical_device(),
-                &info,
-                &mut properties,
-            )
-    };
-    let largest = properties.image_format_properties.max_extent;
-    answer.is_ok()
-        && width <= largest.width
-        && height <= largest.height
-        && memory
-            .external_memory_properties
-            .external_memory_features
-            .contains(vk::ExternalMemoryFeatureFlags::IMPORTABLE)
-}
-
-/// The texture of `handle` as one of `format`, with one plane, and `size`, to read. Its owner writes a picture into it
-/// only while no screen holds it and waits for the GPU, so the device reads it with no other wait.
+/// The texture with one plane of `handle`, of Direct3D 12, as one of `format` and `size`, to read. Its owner writes a
+/// picture into it only while no screen holds it and waits for the GPU, so the device reads it with no other wait.
 pub(crate) fn open(
     device: &wgpu::Device,
     handle: isize,
     format: wgpu::TextureFormat,
-    (width, height): (u32, u32),
+    size: (u32, u32),
 ) -> Result<wgpu::Texture, ImportRefusal> {
-    let size = wgpu::Extent3d {
-        width,
-        height,
-        depth_or_array_layers: 1,
+    let raw = match format {
+        wgpu::TextureFormat::R8Unorm => vk::Format::R8_UNORM,
+        wgpu::TextureFormat::Rg8Unorm => vk::Format::R8G8_UNORM,
+        wgpu::TextureFormat::R16Unorm => vk::Format::R16_UNORM,
+        wgpu::TextureFormat::Rg16Unorm => vk::Format::R16G16_UNORM,
+        // One of Direct3D with more planes may be declared and still be read from the wrong place.
+        _ => return Err(ImportRefusal::MissingFormat),
     };
-    let hal = {
-        // SAFETY: the guard is dropped at the end of the block and the device only used to make the texture.
-        let device = unsafe { device.as_hal::<Vulkan>() }.ok_or(ImportRefusal::NotVulkan)?;
-        if !importable(&device, format, (width, height)) {
-            return Err(ImportRefusal::MissingFormat);
-        }
-        // SAFETY: the picture keeps the handle open, which is of a single mip, single sample D3D11 texture of this
-        // format and size on this adapter.
-        unsafe {
-            device.texture_from_d3d11_shared_handle(
-                windows::Win32::Foundation::HANDLE(handle as *mut _),
-                &wgpu::hal::TextureDescriptor {
-                    label: Some("shared"),
-                    size,
-                    mip_level_count: 1,
-                    sample_count: 1,
-                    dimension: wgpu::TextureDimension::D2,
-                    format,
-                    usage: wgpu::TextureUses::RESOURCE,
-                    memory_flags: wgpu::hal::MemoryFlags::empty(),
-                    view_formats: vec![],
-                },
-            )
-        }
-        .map_err(|_| ImportRefusal::VulkanRefused)?
+    let image = xhape_core::VulkanImage {
+        memory: 0,
+        format: raw.as_raw(),
+        size,
+        flags: 0,
+        usage: vk::ImageUsageFlags::SAMPLED.as_raw(),
+        tiling: vk::ImageTiling::OPTIMAL.as_raw(),
+        families: Vec::new(),
+        next: 0,
     };
-    Ok(wrap(device, hal, format, size))
+    // SAFETY: the picture keeps the handle open, which is of a single mip, single sample texture as described, on this
+    // adapter, and nothing follows in the description.
+    unsafe { take(device, handle, &image, format, Kind::D3D12_RESOURCE) }
 }
+
+/// The handles that images are opened from.
+type Kind = vk::ExternalMemoryHandleTypeFlags;
 
 /// `texture` as wgpu's, to read.
 fn wrap(
@@ -202,6 +149,21 @@ pub(crate) fn open_image(
     if !device.features().contains(FEATURES) {
         return Err(ImportRefusal::MissingFormat);
     }
+    // SAFETY: the picture keeps the handle open and what its description points to.
+    unsafe { take(device, handle, image, format, Kind::OPAQUE_WIN32) }
+}
+
+/// An image like `image`, with the memory of `handle`, as a texture of `format`.
+///
+/// # Safety
+/// The handle is of the memory of `image`, on this adapter, and `image.next` is valid.
+unsafe fn take(
+    device: &wgpu::Device,
+    handle: isize,
+    image: &xhape_core::VulkanImage,
+    format: wgpu::TextureFormat,
+    kind: Kind,
+) -> Result<wgpu::Texture, ImportRefusal> {
     let size = wgpu::Extent3d {
         width: image.size.0,
         height: image.size.1,
@@ -210,9 +172,9 @@ pub(crate) fn open_image(
     let hal = {
         // SAFETY: the guard is dropped at the end of the block and the device only used to make the texture.
         let device = unsafe { device.as_hal::<Vulkan>() }.ok_or(ImportRefusal::NotVulkan)?;
-        // SAFETY: the picture keeps the handle open and what its description points to.
+        // SAFETY: the caller's.
         let (raw, memory) =
-            unsafe { import(&device, handle, image) }.ok_or(ImportRefusal::VulkanRefused)?;
+            unsafe { import(&device, handle, image, kind) }.ok_or(ImportRefusal::VulkanRefused)?;
         let descriptor = wgpu::hal::TextureDescriptor {
             label: None,
             size,
@@ -237,13 +199,14 @@ pub(crate) fn open_image(
     Ok(wrap(device, hal, format, size))
 }
 
-/// The external handles that FFmpeg makes an image for, which it asks the driver for without the video profiles.
+/// The external handles to make an image for, as the driver says without the video profiles, which is how FFmpeg asks;
+/// `None` when it does not open one of `kind`.
 unsafe fn handle_types(
     device: &wgpu::hal::vulkan::Device,
     image: &xhape_core::VulkanImage,
-) -> Option<vk::ExternalMemoryHandleTypeFlags> {
-    let mut external = vk::PhysicalDeviceExternalImageFormatInfo::default()
-        .handle_type(vk::ExternalMemoryHandleTypeFlags::OPAQUE_WIN32);
+    kind: Kind,
+) -> Option<Kind> {
+    let mut external = vk::PhysicalDeviceExternalImageFormatInfo::default().handle_type(kind);
     let info = vk::PhysicalDeviceImageFormatInfo2::default()
         .format(vk::Format::from_raw(image.format))
         .ty(vk::ImageType::TYPE_2D)
@@ -280,13 +243,14 @@ unsafe fn import(
     device: &wgpu::hal::vulkan::Device,
     handle: isize,
     image: &xhape_core::VulkanImage,
+    kind: Kind,
 ) -> Option<(vk::Image, vk::DeviceMemory)> {
     // SAFETY: the caller's; what is made is destroyed on every way out but the last.
     unsafe {
         let raw = device.raw_device();
         let external = vk::ExternalMemoryImageCreateInfo {
             p_next: image.next as *const c_void,
-            handle_types: handle_types(device, image)?,
+            handle_types: handle_types(device, image, kind)?,
             ..Default::default()
         };
         let sharing = if image.families.len() > 1 {
@@ -314,7 +278,7 @@ unsafe fn import(
                 .queue_family_indices(&image.families)
         };
         let made = raw.create_image(&info, None).ok()?;
-        let bound = allocate(device, handle, image, made).and_then(|memory| {
+        let bound = allocate(device, (handle, kind), image, made).and_then(|memory| {
             if raw.bind_image_memory(made, memory, 0).is_ok() {
                 return Some(memory);
             }
@@ -328,13 +292,14 @@ unsafe fn import(
     }
 }
 
-/// The memory of `handle`, for `made`, asked for as FFmpeg does: it has to be of the same type and size.
+/// The memory of `handle`, for `made`, asked for as FFmpeg does when it is its own: it has to be of the same type and
+/// size then.
 ///
 /// # Safety
 /// As [`import`]; `made` is an image like `image`.
 unsafe fn allocate(
     device: &wgpu::hal::vulkan::Device,
-    handle: isize,
+    (handle, kind): (isize, Kind),
     image: &xhape_core::VulkanImage,
     made: vk::Image,
 ) -> Option<vk::DeviceMemory> {
@@ -347,23 +312,34 @@ unsafe fn allocate(
             &vk::ImageMemoryRequirementsInfo2::default().image(made),
             &mut needs,
         );
-        let needs = needs.memory_requirements;
-        let dedicated = dedicated.prefers_dedicated_allocation == vk::TRUE
+        let mut needs = needs.memory_requirements;
+        let mut dedicated = dedicated.prefers_dedicated_allocation == vk::TRUE
             || dedicated.requires_dedicated_allocation == vk::TRUE;
-        if needs.size != image.memory {
+        if kind == Kind::D3D12_RESOURCE {
+            // A resource is a whole one, and the driver says in which memory it is.
+            dedicated = true;
+            let mut lies = vk::MemoryWin32HandlePropertiesKHR::default();
+            ash::khr::external_memory_win32::Device::new(
+                device.shared_instance().raw_instance(),
+                raw,
+            )
+            .get_memory_win32_handle_properties(kind, handle, &mut lies)
+            .ok()?;
+            needs.memory_type_bits &= lies.memory_type_bits;
+        } else if needs.size != image.memory {
             return None;
         }
-        let kinds = device
+        let types = device
             .shared_instance()
             .raw_instance()
             .get_physical_device_memory_properties(device.raw_physical_device());
-        let kind = kinds
+        let index = types
             .memory_types_as_slice()
             .iter()
             .enumerate()
-            .position(|(at, kind)| {
+            .position(|(at, memory)| {
                 needs.memory_type_bits & (1 << at) != 0
-                    && kind
+                    && memory
                         .property_flags
                         .contains(vk::MemoryPropertyFlags::DEVICE_LOCAL)
             })?;
@@ -375,13 +351,13 @@ unsafe fn allocate(
                 std::ptr::null()
             },
             ..vk::ImportMemoryWin32HandleInfoKHR::default()
-                .handle_type(vk::ExternalMemoryHandleTypeFlags::OPAQUE_WIN32)
+                .handle_type(kind)
                 .handle(handle)
         };
         let info = vk::MemoryAllocateInfo {
             p_next: std::ptr::from_ref(&import).cast(),
             allocation_size: needs.size,
-            memory_type_index: u32::try_from(kind).ok()?,
+            memory_type_index: u32::try_from(index).ok()?,
             ..Default::default()
         };
         raw.allocate_memory(&info, None).ok()

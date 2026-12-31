@@ -36,9 +36,6 @@ const EXTRA_D3D12_FRAMES: i32 = 16;
 /// FFmpeg's name of the D3D12VA device (see `XHAPE_D3D12_DECODE`).
 const D3D12: &str = "d3d12va";
 
-/// FFmpeg's name of the D3D11VA device.
-const D3D11: &str = "d3d11va";
-
 /// Clips opened on D3D12VA, clips that went on without it, and frames copied to memory (by the
 /// decoder when it could not share them, and by a screen that could not open them), since the app
 /// started.
@@ -95,48 +92,20 @@ fn d3d12_device() -> Option<*mut ffmpeg_next::ffi::AVBufferRef> {
 #[cfg(windows)]
 const VULKAN: &str = "vulkan";
 
-/// The device type of the trial of [`xhape_core::vulkan_trial`].
-fn trial_kind() -> Option<AVHWDeviceType> {
-    xhape_core::vulkan_trial().map(|trial| match trial {
-        xhape_core::VulkanTrial::Copy => AVHWDeviceType::AV_HWDEVICE_TYPE_D3D11VA,
-        xhape_core::VulkanTrial::Video => AVHWDeviceType::AV_HWDEVICE_TYPE_VULKAN,
-    })
+/// Whether to decode with Vulkan Video, for the trial of [`xhape_core::vulkan_trial`].
+fn vulkan_video() -> bool {
+    xhape_core::vulkan_trial() == Some(xhape_core::VulkanTrial::Video)
 }
 
-/// The device of [`trial_kind`].
+/// The Vulkan device of that trial.
 #[cfg(windows)]
-fn trial_device() -> Option<*mut ffmpeg_next::ffi::AVBufferRef> {
-    match xhape_core::vulkan_trial()? {
-        xhape_core::VulkanTrial::Copy => crate::d3d11::device(),
-        xhape_core::VulkanTrial::Video => crate::vulkan::device(),
-    }
+fn vulkan_device() -> Option<*mut ffmpeg_next::ffi::AVBufferRef> {
+    crate::vulkan::device()
 }
 
 #[cfg(not(windows))]
-fn trial_device() -> Option<*mut ffmpeg_next::ffi::AVBufferRef> {
+fn vulkan_device() -> Option<*mut ffmpeg_next::ffi::AVBufferRef> {
     None
-}
-
-/// What keeps the pictures of the trial in the GPU.
-#[cfg(windows)]
-enum Trial {
-    Copy(crate::d3d11::Sharer),
-    Video(Box<crate::vulkan::Sharer>),
-}
-
-#[cfg(windows)]
-impl Trial {
-    fn new(decoding: Decoding) -> Option<Self> {
-        match (xhape_core::vulkan_trial()?, decoding) {
-            (xhape_core::VulkanTrial::Copy, Decoding::Hardware(D3D11)) => {
-                Some(Self::Copy(Default::default()))
-            }
-            (xhape_core::VulkanTrial::Video, Decoding::Hardware(VULKAN)) => {
-                Some(Self::Video(Default::default()))
-            }
-            _ => None,
-        }
-    }
 }
 
 /// FFmpeg's D3D12VA device type, which only Windows uses (older FFmpeg headers do not have it).
@@ -358,9 +327,9 @@ pub struct VideoFile {
     /// Keeps the frames of a D3D12VA decoder in the GPU, as shared pictures.
     #[cfg(windows)]
     sharer: Option<crate::d3d12::Sharer>,
-    /// The same in the trial of [`xhape_core::vulkan_trial`].
+    /// The same of a Vulkan Video decoder, in the trial of [`xhape_core::vulkan_trial`].
     #[cfg(windows)]
-    trial: Option<Trial>,
+    vulkan: Option<Box<crate::vulkan::Sharer>>,
 }
 
 impl VideoFile {
@@ -488,7 +457,7 @@ impl VideoFile {
             #[cfg(windows)]
             sharer: (decoding == Decoding::Hardware(D3D12)).then(Default::default),
             #[cfg(windows)]
-            trial: Trial::new(decoding),
+            vulkan: (decoding == Decoding::Hardware(VULKAN)).then(Default::default),
         })
     }
 
@@ -529,7 +498,7 @@ impl VideoFile {
         #[cfg(windows)]
         {
             self.sharer = None;
-            self.trial = None;
+            self.vulkan = None;
         }
         self.scaler = None;
         self.ahead = None;
@@ -917,16 +886,15 @@ impl VideoFile {
     /// `picture` kept in its D3D12 texture; `None` when it is copied to memory instead.
     #[cfg(windows)]
     fn share(&mut self, index: u64, picture: &frame::Video) -> Option<Frame> {
-        if self.sharer.is_none() && self.trial.is_none() {
+        if self.sharer.is_none() && self.vulkan.is_none() {
             return None;
         }
         let started = Instant::now();
         let (width, height) = (picture.width(), picture.height());
         let format = |wide| yuv_format(picture.color_space(), picture.color_range(), height, wide);
-        let shared = match (&mut self.sharer, &mut self.trial) {
+        let shared = match (&mut self.sharer, &mut self.vulkan) {
             (Some(sharer), _) => sharer.share(picture, format),
-            (None, Some(Trial::Copy(trial))) => trial.share(picture, format),
-            (None, Some(Trial::Video(trial))) => trial.share(picture, format),
+            (None, Some(sharer)) => sharer.share(picture, format),
             (None, None) => None,
         };
         self.transfer_nanos = u64::try_from(started.elapsed().as_nanos()).unwrap_or(u64::MAX);
@@ -1216,7 +1184,7 @@ fn open_decoder(
     unsafe {
         let raw = context.as_mut_ptr();
         (*raw).hw_device_ctx = device;
-        (*raw).extra_hw_frames = if name == D3D12 || (name == D3D11 && trial_kind().is_some()) {
+        (*raw).extra_hw_frames = if name == D3D12 {
             EXTRA_D3D12_FRAMES
         } else {
             EXTRA_HW_FRAMES
@@ -1293,7 +1261,8 @@ fn gpu_device(
 ) -> Option<(*mut ffmpeg_next::ffi::AVBufferRef, &'static str)> {
     let decoder = ffmpeg_next::decoder::find(codec)?;
     let method = ffmpeg_next::ffi::AV_CODEC_HW_CONFIG_METHOD_HW_DEVICE_CTX as i32;
-    let first = if d3d12 { d3d12_kind() } else { trial_kind() };
+    let video = vulkan_video().then_some(AVHWDeviceType::AV_HWDEVICE_TYPE_VULKAN);
+    let first = if d3d12 { d3d12_kind() } else { video };
     first.iter().chain(DEVICES).find_map(|&kind| {
         // SAFETY: the configurations are static and read until the first null one.
         let supported = (0..).map_while(|i| unsafe {
@@ -1307,8 +1276,8 @@ fn gpu_device(
         }
         let device = if Some(kind) == d3d12_kind() {
             d3d12_device()?
-        } else if Some(kind) == trial_kind() {
-            trial_device()?
+        } else if Some(kind) == video {
+            vulkan_device()?
         } else {
             #[cfg(target_os = "linux")]
             if kind == AVHWDeviceType::AV_HWDEVICE_TYPE_VAAPI && !crate::libva::ready() {

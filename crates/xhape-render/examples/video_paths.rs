@@ -5,7 +5,7 @@
 //!
 //! - `dx12`: D3D12VA, opened by a Direct3D 12 screen with no copy. What Xhape does.
 //! - `vulkan-video`: Vulkan Video, whose pictures a Vulkan screen opens with no copy (see `xhape_core::vulkan_trial`).
-//! - `vulkan-copy`: D3D11VA, whose planes are written into textures that a Vulkan screen opens: one copy inside the GPU.
+//! - `vulkan-copy`: D3D12VA, whose planes are copied into textures that a Vulkan screen opens: one copy inside the GPU.
 //! - `vulkan-memory`: D3D11VA copied to memory and back, which is Vulkan as Xhape has it.
 //!
 //! `--child <way> <clip> <seconds> [layers]`, with the environment of [`WAYS`], measures one alone and with the clip in

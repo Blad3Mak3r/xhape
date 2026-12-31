@@ -122,8 +122,9 @@ pub fn d3d12_decode_requested() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     *ON.get_or_init(|| {
         cfg!(windows)
-            && vulkan_trial().is_none()
+            && vulkan_trial() != Some(VulkanTrial::Video)
             && match std::env::var("XHAPE_D3D12_DECODE").as_deref() {
+                _ if vulkan_trial().is_some() => true,
                 Ok("1") => true,
                 Ok("0") => false,
                 _ => D3D12_PREFERENCE.get().copied().unwrap_or(true),
@@ -134,14 +135,14 @@ pub fn d3d12_decode_requested() -> bool {
 /// How the trial of pictures kept in the GPU for screens on Vulkan gives them the decoder's.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum VulkanTrial {
-    /// D3D11VA decodes and the GPU copies each plane into a texture that Vulkan opens.
+    /// D3D12VA decodes and the GPU copies each plane into a texture that Vulkan opens.
     Copy,
     /// Vulkan Video decodes and the screens open the memory of its pictures: no copy at all.
     Video,
 }
 
-/// The trial asked for with `XHAPE_VULKAN_DECODE=copy` or `=video` (Windows only), read once. It takes the place of
-/// [`d3d12_decode_requested`]; without the variable nothing changes.
+/// The trial asked for with `XHAPE_VULKAN_DECODE=copy` or `=video` (Windows only), read once. The first turns
+/// [`d3d12_decode_requested`] on and the second off; without the variable nothing changes.
 pub fn vulkan_trial() -> Option<VulkanTrial> {
     static TRIAL: std::sync::OnceLock<Option<VulkanTrial>> = std::sync::OnceLock::new();
     *TRIAL.get_or_init(|| match std::env::var("XHAPE_VULKAN_DECODE").as_deref() {

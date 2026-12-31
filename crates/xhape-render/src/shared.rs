@@ -330,7 +330,7 @@ impl Shared {
                 plane(wgpu::TextureAspect::Plane1, formats[1]),
             )
         } else {
-            // A Direct3D texture with both planes is not to be opened: see `xhape-video`'s `d3d11.rs`.
+            // A Direct3D texture with both planes is not to be opened: see `xhape-video`'s `planes.rs`.
             let (chroma, chroma_key) = picture.chroma().ok_or(ImportRefusal::MissingFormat)?;
             let (width, height, _) = picture.texture_size();
             let half = (width.div_ceil(2), height.div_ceil(2));
