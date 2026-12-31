@@ -1,0 +1,102 @@
+//! What happens when Windows really removes a D3D12 device, on whatever adapter there is (a runner has a software one).
+
+use std::ffi::c_void;
+
+use wgpu::rwh::{
+    DisplayHandle, HandleError, HasDisplayHandle, HasWindowHandle, RawWindowHandle,
+    Win32WindowHandle, WindowHandle,
+};
+use windows::Win32::Foundation::HWND;
+use windows::Win32::Graphics::Direct3D12::ID3D12Device5;
+use windows::Win32::UI::WindowsAndMessaging::{
+    CreateWindowExW, WINDOW_EX_STYLE, WS_POPUP, WS_VISIBLE,
+};
+use windows::core::{Interface, w};
+
+use super::{Post, Screen, SharedGpu, fitted_quad};
+
+/// A window of Windows' own `STATIC` class, which needs no messages; it goes with the thread that made it.
+struct TestWindow(isize);
+
+impl HasWindowHandle for TestWindow {
+    fn window_handle(&self) -> Result<WindowHandle<'_>, HandleError> {
+        let hwnd = std::num::NonZeroIsize::new(self.0).ok_or(HandleError::Unavailable)?;
+        let raw = RawWindowHandle::Win32(Win32WindowHandle::new(hwnd));
+        // SAFETY: the window lives as long as the test's thread.
+        Ok(unsafe { WindowHandle::borrow_raw(raw) })
+    }
+}
+
+impl HasDisplayHandle for TestWindow {
+    fn display_handle(&self) -> Result<DisplayHandle<'_>, HandleError> {
+        Ok(DisplayHandle::windows())
+    }
+}
+
+fn window() -> TestWindow {
+    // SAFETY: a system class and no pointers of ours.
+    let hwnd: HWND = unsafe {
+        CreateWindowExW(
+            WINDOW_EX_STYLE(0),
+            w!("STATIC"),
+            w!("xhape"),
+            WS_POPUP | WS_VISIBLE,
+            0,
+            0,
+            64,
+            64,
+            None,
+            None,
+            None,
+            None,
+        )
+    }
+    .expect("a window");
+    TestWindow(hwnd.0.cast::<c_void>() as isize)
+}
+
+fn remove(device: &wgpu::Device) {
+    // SAFETY: the device is only told to be removed, which any thread may do.
+    unsafe {
+        let device = device.as_hal::<wgpu::hal::api::Dx12>().expect("D3D12");
+        let device: ID3D12Device5 = device.raw_device().cast().expect("Windows 10 1809");
+        device.RemoveDevice();
+    }
+}
+
+fn draws(screen: &mut Screen) -> bool {
+    let quads = [fitted_quad((64, 64), (64, 64))];
+    // The first refreshes after a loss may only find it out.
+    (0..5).any(|_| {
+        let drawn = screen.draw(&[], (64, 64), &quads, &[], &Post::default());
+        matches!(drawn, Ok(true)) && !screen.device_lost()
+    })
+}
+
+#[test]
+fn a_window_should_draw_again_after_windows_removed_its_device_with_the_ui_still_open() {
+    let Ok(ui) = SharedGpu::request() else {
+        return;
+    };
+    if !xhape_core::independent_devices() {
+        eprintln!("not tested: this Windows has one D3D12 device for the whole process");
+        return;
+    }
+    let target = Screen::target(window()).expect("a surface");
+    let mut screen = Screen::new(target, 64, 64, 1).expect("a screen");
+    assert!(draws(&mut screen));
+
+    remove(&screen.device);
+    // The present that meets the loss may still answer that it drew.
+    draws(&mut screen);
+    assert!(screen.device_lost(), "the loss is noticed");
+    assert!(screen.removed_reason().is_some());
+    assert_eq!(
+        super::shared::removed_reason(&ui.device),
+        None,
+        "the UI's is another one"
+    );
+
+    screen.recover().expect("a new device");
+    assert!(draws(&mut screen));
+}

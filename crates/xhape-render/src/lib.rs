@@ -50,6 +50,8 @@ pub use projection::Projection;
 pub use timing::{DrawStats, ImportRefusal};
 pub use types::*;
 
+#[cfg(all(test, windows))]
+mod loss_tests;
 #[cfg(test)]
 mod tests;
 
@@ -393,6 +395,9 @@ fn instance_descriptor() -> wgpu::InstanceDescriptor {
     {
         descriptor.backends = backends;
     }
+    if xhape_core::independent_devices() {
+        descriptor.backend_options.dx12.agility_sdk = Some(shared::own_runtime());
+    }
     descriptor
 }
 
@@ -727,6 +732,13 @@ impl Screen {
     /// again with the next frame. On failure the screen stays as it was, lost, to try again later.
     pub fn recover(&mut self) -> Result<(), RenderError> {
         let instance = self.instance.clone();
+        // The swap chain of a D3D12 window belongs to the lost device, and the window takes no other while it lives.
+        if cfg!(windows)
+            && self.surface.is_some()
+            && let Some(maker) = self.surface_maker()
+        {
+            self.surface = Some(maker.make()?.0);
+        }
         let adapter = best_adapter(&instance, self.surface.as_ref())?;
         let size = (self.config.width, self.config.height);
         let (latency, errors) = (self.config.desired_maximum_frame_latency, self.errors());
