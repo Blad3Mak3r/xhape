@@ -1137,7 +1137,7 @@ fn open_decoder(
     let device = (accelerate && !gpu_cannot_decode(&context))
         .then(|| gpu_device(context.id(), try_d3d12))
         .flatten();
-    let Some((device, name)) = device else {
+    let Some((decoder, device, name)) = device else {
         return Ok((context.decoder().video()?, Decoding::Software));
     };
     if d3d12 && name != D3D12 {
@@ -1163,7 +1163,11 @@ fn open_decoder(
             (*raw).hwaccel_flags |= ffmpeg_next::ffi::AV_HWACCEL_FLAG_ALLOW_PROFILE_MISMATCH;
         }
     }
-    match context.decoder().video() {
+    match context
+        .decoder()
+        .open_as(decoder)
+        .and_then(|opened| opened.video())
+    {
         Ok(decoder) => {
             D3D12_CLIPS.fetch_add(u64::from(name == D3D12), AtomicOrdering::Relaxed);
             Ok((decoder, Decoding::Hardware(name)))
@@ -1220,13 +1224,26 @@ fn exceeds_texture(shown: (i32, i32), coded: (i32, i32)) -> bool {
     coded.0 > rounded(shown.0) || coded.1 > rounded(shown.1)
 }
 
-/// A GPU device that the decoder of `codec` can decode on, with its name: the first of
+/// The decoder of `codec` that can use a GPU. For AV1 FFmpeg gives dav1d first, which only knows the CPU.
+/// Its own decoder is the one for GPUs, and gives an error without one: only dav1d is for the CPU.
+fn gpu_decoder(codec: codec::Id) -> Option<ffmpeg_next::Codec> {
+    match codec {
+        codec::Id::AV1 => ffmpeg_next::decoder::find_by_name("av1"),
+        _ => ffmpeg_next::decoder::find(codec),
+    }
+}
+
+/// The [`gpu_decoder`] of `codec` and a GPU device it can decode on, with its name: the first of
 /// [`DEVICES`] that the decoder supports and that opens on this computer, after D3D12VA if `d3d12`.
 fn gpu_device(
     codec: codec::Id,
     d3d12: bool,
-) -> Option<(*mut ffmpeg_next::ffi::AVBufferRef, &'static str)> {
-    let decoder = ffmpeg_next::decoder::find(codec)?;
+) -> Option<(
+    ffmpeg_next::Codec,
+    *mut ffmpeg_next::ffi::AVBufferRef,
+    &'static str,
+)> {
+    let decoder = gpu_decoder(codec)?;
     let method = ffmpeg_next::ffi::AV_CODEC_HW_CONFIG_METHOD_HW_DEVICE_CTX as i32;
     let first = d3d12.then(d3d12_kind).flatten();
     first.iter().chain(DEVICES).find_map(|&kind| {
@@ -1272,7 +1289,7 @@ fn gpu_device(
         // SAFETY: FFmpeg's names of device types are static strings.
         let name =
             unsafe { std::ffi::CStr::from_ptr(ffmpeg_next::ffi::av_hwdevice_get_type_name(kind)) };
-        Some((device, name.to_str().unwrap_or("gpu")))
+        Some((decoder, device, name.to_str().unwrap_or("gpu")))
     })
 }
 
@@ -1324,6 +1341,45 @@ mod tests {
         // 64 x 48 in blocks of 32: 64 lines are coded.
         assert!(beyond("hevc-tall.mp4"));
         assert!(!beyond("gray25.mp4"));
+    }
+
+    #[test]
+    fn gpu_decoder_should_support_gpus_for_every_codec_documented() {
+        crate::init().unwrap();
+        for id in [
+            codec::Id::H264,
+            codec::Id::HEVC,
+            codec::Id::VP9,
+            codec::Id::AV1,
+        ] {
+            let decoder = gpu_decoder(id).unwrap();
+            // SAFETY: the configurations are static; the first one is null when there is none.
+            let config = unsafe { ffmpeg_next::ffi::avcodec_get_hw_config(decoder.as_ptr(), 0) };
+            assert!(!config.is_null(), "{}", decoder.name());
+        }
+    }
+
+    /// FFmpeg's AV1 decoder has no pictures of its own to give when the GPU refuses the file.
+    #[test]
+    fn an_av1_file_the_gpu_refuses_should_go_on_on_the_cpu() {
+        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/gray25-av1.mp4");
+        let mut reference = VideoFile::open(&path).unwrap();
+        let mut file = VideoFile::open(&path).unwrap();
+        let parameters = file.input.stream(file.stream).unwrap().parameters();
+        let context = CodecContext::from_parameters(parameters).unwrap();
+        // With no device it refuses every picture, as with one that cannot decode AV1.
+        file.decoder = context
+            .decoder()
+            .open_as(gpu_decoder(codec::Id::AV1).unwrap())
+            .and_then(|opened| opened.video())
+            .unwrap();
+        file.decoding = Decoding::Hardware("none");
+        file.gpu = true;
+        for index in [0, 1, 30, 13] {
+            let frame = file.frame(index).unwrap();
+            assert_eq!(frame.rgba(), reference.frame(index).unwrap().rgba());
+        }
+        assert_eq!(file.decoding(), Decoding::Software);
     }
 
     #[test]
