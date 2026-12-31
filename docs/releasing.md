@@ -131,7 +131,9 @@ Xhape's own MIDI port on Windows (`crates/xhape-midi2`) needs an API that Window
 ship its preview, under the terms in the notes of
 [In-box Preview 11](https://github.com/microsoft/MIDI/releases/tag/inbox-preview-11), which Xhape has accepted:
 
-- Keep up with the later previews: raise the version and the checksum in `scripts/fetch-midi2.ps1`.
+- Keep up with the later previews: raise the version and the checksum in `scripts/fetch-midi2.ps1`. The notes of each one name
+  the package that programs should ship, which can be an older one, and say whether these terms still apply. In use:
+  [In-box Preview 15](https://github.com/microsoft/MIDI/releases/tag/inbox-preview-15).
 - Tell people that a preview is in use. About Xhape and the [remote control guide](remote-control.md#midi) do.
 - Do not ship it before Windows 11 25H2. `packaging/installer.nsi` leaves it out and `xhape-midi2` does not use it.
 - Report its bugs in [microsoft/MIDI](https://github.com/microsoft/MIDI/issues).
