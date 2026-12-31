@@ -8,7 +8,7 @@ use xhape_project::vj_effects::FeedbackBlend;
 /// Held by each test that shares: they run in one process, where they would share one composition.
 static ALONE: Mutex<()> = Mutex::new(());
 
-fn alone() -> MutexGuard<'static, ()> {
+pub(crate) fn alone() -> MutexGuard<'static, ()> {
     ALONE.lock().unwrap_or_else(PoisonError::into_inner)
 }
 

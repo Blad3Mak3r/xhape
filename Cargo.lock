@@ -8887,6 +8887,7 @@ dependencies = [
  "serde_json",
  "thiserror 2.0.27",
  "wgpu",
+ "wgpu-types",
  "windows",
  "xhape-core",
  "xhape-project",

@@ -96,6 +96,19 @@ pub fn screens_adapter() -> Option<u64> {
     (luid != 0).then_some(luid)
 }
 
+static INDEPENDENT_DEVICES: std::sync::atomic::AtomicBool =
+    std::sync::atomic::AtomicBool::new(false);
+
+/// Tells what decodes that the screens have D3D12 devices of their own, not the one Windows shares in the process.
+pub fn set_independent_devices() {
+    INDEPENDENT_DEVICES.store(true, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// Whether D3D12 devices are made independent, so that one Windows removed can be replaced while others are open.
+pub fn independent_devices() -> bool {
+    INDEPENDENT_DEVICES.load(std::sync::atomic::Ordering::Relaxed)
+}
+
 static D3D12_PREFERENCE: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
 
 /// Sets what the saved preference says about keeping pictures in D3D12 textures. Call it at

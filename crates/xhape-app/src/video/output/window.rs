@@ -327,6 +327,7 @@ impl VideoOutput {
             timing_logged: Instant::now(),
             d3d12_fallbacks: 0,
             loss_logged: false,
+            window_spent: false,
             grid,
             graph_feed,
             modulation,
@@ -451,11 +452,18 @@ impl VideoOutput {
 }
 
 /// What to add to the line that says a GPU is ready: on DX12, which shader compiler it has (DXC is
-/// fast, the FXC it falls back to without `dxcompiler.dll` next to the executable takes seconds).
-pub(super) fn compiler_note(backend: &str) -> &'static str {
-    match (backend, xhape_render::dxc_beside_exe()) {
+/// fast, the FXC it falls back to without `dxcompiler.dll` next to the executable takes seconds) and whether its device
+/// is the one of the whole process, which cannot be replaced when it is lost.
+pub(super) fn compiler_note(backend: &str) -> String {
+    let compiler = match (backend, xhape_render::dxc_beside_exe()) {
         ("Dx12", true) => ", shader compiler DXC",
         ("Dx12", false) => ", shader compiler FXC (no dxcompiler.dll beside the executable)",
-        _ => "",
-    }
+        _ => return String::new(),
+    };
+    let device = if xhape_core::independent_devices() {
+        "independent device"
+    } else {
+        "device shared by the process"
+    };
+    format!("{compiler}, {device}")
 }

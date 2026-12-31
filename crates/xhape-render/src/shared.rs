@@ -70,6 +70,10 @@ pub(crate) fn backend() -> Option<wgpu::Backends> {
         {
             return None;
         }
+        if makes_independent_devices() {
+            xhape_core::set_independent_devices();
+            return Some(wgpu::Backends::DX12);
+        }
         let probe = wgpu::Instance::new(wgpu::InstanceDescriptor {
             backends: wgpu::Backends::DX12,
             ..wgpu::InstanceDescriptor::new_without_display_handle()
@@ -77,6 +81,32 @@ pub(crate) fn backend() -> Option<wgpu::Backends> {
         let found = pollster::block_on(probe.enumerate_adapters(wgpu::Backends::DX12));
         (!found.is_empty()).then_some(wgpu::Backends::DX12)
     })
+}
+
+/// What makes wgpu open D3D12 devices of its own instead of the one Windows shares among all that ask for the same
+/// adapter in a process, which cannot be made again after a removal while anything holds it. wgpu does so when it is
+/// given a runtime to load. Version 1 is older than any, so Windows takes its own and no DLL is shipped.
+pub(crate) fn own_runtime() -> wgpu_types::Dx12AgilitySDK {
+    wgpu_types::Dx12AgilitySDK {
+        sdk_version: 1,
+        sdk_path: ".".to_owned(),
+        on_load_failure: wgpu_types::Dx12AgilitySDKLoadFailure::Error,
+    }
+}
+
+/// Whether Windows and every graphics driver here can make D3D12 devices independent of each other: a second one of
+/// each adapter is asked for while the first is open. `XHAPE_D3D12_INDEPENDENT=0` leaves the shared one.
+fn makes_independent_devices() -> bool {
+    if std::env::var("XHAPE_D3D12_INDEPENDENT").as_deref() == Ok("0") {
+        return false;
+    }
+    let mut descriptor = wgpu::InstanceDescriptor::new_without_display_handle();
+    descriptor.backends = wgpu::Backends::DX12;
+    descriptor.backend_options.dx12.agility_sdk = Some(own_runtime());
+    let probe = wgpu::Instance::new(descriptor);
+    let open = || pollster::block_on(probe.enumerate_adapters(wgpu::Backends::DX12));
+    let (first, second) = (open(), open());
+    !first.is_empty() && first.len() == second.len()
 }
 
 /// The features a screen asks of the adapter to open pictures, where it has them.

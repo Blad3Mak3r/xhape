@@ -16,8 +16,8 @@ pub use bc3::{bc3_len, bc3_to_rgba, bc3_to_rgba_into};
 pub use bc7::{bc7_len, bc7_to_rgba, bc7_to_rgba_into};
 pub use clock::Clock;
 pub use shared::{
-    SharedFormat, SharedPicture, SharedTarget, d3d12_decode_requested, screens_adapter,
-    set_d3d12_decode_preference, set_screens_adapter,
+    SharedFormat, SharedPicture, SharedTarget, d3d12_decode_requested, independent_devices,
+    screens_adapter, set_d3d12_decode_preference, set_independent_devices, set_screens_adapter,
 };
 pub use timecode::{FrameRate, Timecode, TimecodeError};
 pub use ycocg::{bc4_len, ycocg_len, ycocg_to_rgba_into};

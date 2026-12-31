@@ -7,7 +7,7 @@
 use std::collections::HashMap;
 use std::ffi::c_void;
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
-use std::sync::{Arc, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 
 use ffmpeg_next::ffi::{
     AVBufferRef, AVFrame, AVHWDeviceContext, AVHWDeviceType, AVPixelFormat, av_buffer_unref,
@@ -18,9 +18,9 @@ use ffmpeg_next::frame;
 use windows::Win32::Foundation::{CloseHandle, HANDLE, LUID, WAIT_OBJECT_0};
 use windows::Win32::Graphics::Direct3D::D3D_FEATURE_LEVEL_11_0;
 use windows::Win32::Graphics::Direct3D12::{
-    D3D12_HEAP_FLAG_SHARED, D3D12_RESOURCE_DIMENSION_TEXTURE2D,
-    D3D12_RESOURCE_FLAG_ALLOW_SIMULTANEOUS_ACCESS, D3D12CreateDevice, ID3D12Device, ID3D12Fence,
-    ID3D12Resource,
+    CLSID_D3D12SDKConfiguration, D3D12_HEAP_FLAG_SHARED, D3D12_RESOURCE_DIMENSION_TEXTURE2D,
+    D3D12_RESOURCE_FLAG_ALLOW_SIMULTANEOUS_ACCESS, D3D12CreateDevice, D3D12GetInterface,
+    ID3D12Device, ID3D12DeviceFactory, ID3D12Fence, ID3D12Resource, ID3D12SDKConfiguration1,
 };
 use windows::Win32::Graphics::Dxgi::Common::{DXGI_FORMAT_NV12, DXGI_FORMAT_P010};
 use windows::Win32::Graphics::Dxgi::{
@@ -28,7 +28,7 @@ use windows::Win32::Graphics::Dxgi::{
     IDXGIAdapter1, IDXGIFactory6,
 };
 use windows::Win32::System::Threading::WaitForSingleObject;
-use windows::core::{Interface, PCWSTR};
+use windows::core::{Interface, PCWSTR, s};
 use xhape_core::{SharedFormat, SharedPicture, Yuv420};
 
 /// `AVD3D12VADeviceContext`.
@@ -85,9 +85,13 @@ pub(crate) fn device() -> Option<*mut AVBufferRef> {
                 .EnumAdapterByGpuPreference(0, DXGI_GPU_PREFERENCE_HIGH_PERFORMANCE)
                 .ok()?,
         };
-        let mut device: Option<ID3D12Device> = None;
-        D3D12CreateDevice(&adapter, D3D_FEATURE_LEVEL_11_0, &mut device).ok()?;
-        device?
+        if xhape_core::independent_devices() {
+            own_device(&adapter)?
+        } else {
+            let mut device: Option<ID3D12Device> = None;
+            D3D12CreateDevice(&adapter, D3D_FEATURE_LEVEL_11_0, &mut device).ok()?;
+            device?
+        }
     };
     // SAFETY: the context is not initialised yet, so its fields are the caller's to set; it takes
     // over the device reference (and releases it when initialising fails).
@@ -109,6 +113,32 @@ pub(crate) fn device() -> Option<*mut AVBufferRef> {
             return None;
         }
         Some(buffer)
+    }
+}
+
+/// The device of all the files decoded on `adapter`, not that of the screens: a new one when Windows removed the last.
+fn own_device(adapter: &IDXGIAdapter1) -> Option<ID3D12Device> {
+    static DECODING: Mutex<Option<ID3D12Device>> = Mutex::new(None);
+    let mut decoding = DECODING.lock().unwrap_or_else(PoisonError::into_inner);
+    // SAFETY: plain D3D12 calls with valid arguments.
+    unsafe {
+        let luid = adapter.GetDesc1().ok()?.AdapterLuid;
+        if let Some(device) = decoding.as_ref()
+            && device.GetAdapterLuid() == luid
+            && device.GetDeviceRemovedReason().is_ok()
+        {
+            return Some(device.clone());
+        }
+        let mut config: Option<ID3D12SDKConfiguration1> = None;
+        D3D12GetInterface(&CLSID_D3D12SDKConfiguration, &mut config).ok()?;
+        // Version 1 is older than any: Windows takes its own runtime, as for the screens.
+        let factory: ID3D12DeviceFactory = config?.CreateDeviceFactory(1, s!(".")).ok()?;
+        let mut device: Option<ID3D12Device> = None;
+        factory
+            .CreateDevice(adapter, D3D_FEATURE_LEVEL_11_0, &mut device)
+            .ok()?;
+        decoding.clone_from(&device);
+        device
     }
 }
 
@@ -373,7 +403,30 @@ fn make_handle(texture: &ID3D12Resource) -> Option<Arc<Handle>> {
 
 #[cfg(test)]
 mod tests {
-    use super::{MOST_OPEN, Sharer, has_room};
+    use windows::Win32::Graphics::Direct3D12::ID3D12Device5;
+    use windows::Win32::Graphics::Dxgi::{CreateDXGIFactory1, IDXGIFactory1};
+    use windows::core::Interface;
+
+    use super::{MOST_OPEN, Sharer, has_room, own_device};
+
+    #[test]
+    fn the_files_should_share_a_device_until_windows_removes_it() {
+        // SAFETY: plain DXGI and D3D12 calls with valid arguments.
+        unsafe {
+            let factory: IDXGIFactory1 = CreateDXGIFactory1().unwrap();
+            let Ok(adapter) = factory.EnumAdapters1(0) else {
+                return;
+            };
+            let Some(first) = own_device(&adapter) else {
+                eprintln!("not tested: this Windows has one D3D12 device for the whole process");
+                return;
+            };
+            assert!(own_device(&adapter).as_ref() == Some(&first));
+            first.cast::<ID3D12Device5>().unwrap().RemoveDevice();
+            let second = own_device(&adapter).expect("a new device while the old one is held");
+            assert!(second != first && second.GetDeviceRemovedReason().is_ok());
+        }
+    }
 
     #[test]
     fn the_files_on_d3d12va_should_be_counted_while_they_are_open() {

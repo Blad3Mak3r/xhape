@@ -144,6 +144,8 @@ pub(super) struct Render {
     pub(super) d3d12_fallbacks: u64,
     /// That the graphics device is lost is in the log already.
     pub(super) loss_logged: bool,
+    /// The window takes no new device: drawing ends, for the output to open again on another window.
+    pub(super) window_spent: bool,
     /// What the VJ grid plays, and the grid copied from the session for a VJ project, which
     /// shows its grid instead of a timeline.
     pub(super) grid: crate::vj::SharedGrid,
@@ -167,7 +169,7 @@ pub(super) const CARD_SIZE: (u32, u32) = (1920, 1080);
 
 impl Render {
     pub(super) fn run(mut self) {
-        while !self.stop.load(Ordering::Relaxed) {
+        while !self.stop.load(Ordering::Relaxed) && !self.window_spent {
             let (width, height) = unpack(self.size.load(Ordering::Relaxed));
             self.screen.resize(width, height);
             let drawn = self.step();
@@ -317,12 +319,16 @@ impl Render {
                     reason.map_or_else(String::new, |code| format!(" ({code:#010x})")),
                     match &recovered {
                         Ok(()) => "and replaced".to_owned(),
+                        Err(xhape_render::RenderError::Refused(error)) => {
+                            format!("and the output opens again on a new window: {error}")
+                        }
                         Err(error) => format!("and there is no new one yet: {error}"),
                     }
                 );
             }
             self.loss_logged = recovered.is_err();
-            if recovered.is_err() {
+            if let Err(error) = recovered {
+                self.window_spent = matches!(error, xhape_render::RenderError::Refused(_));
                 self.metrics.paused();
                 return false;
             }

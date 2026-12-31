@@ -319,6 +319,22 @@ pub fn with_app_icon(attributes: WindowAttributes) -> WindowAttributes {
         .with_taskbar_icon(load(None))
 }
 
+/// The window with the keyboard, unless it is on `monitor`. winit gives the keyboard to a window made at full screen
+/// although it is asked not to, so it is given back; one that the output covers is not, or it would come in front.
+#[cfg(target_os = "windows")]
+fn in_front_elsewhere(monitor: &MonitorHandle) -> Option<windows_sys::Win32::Foundation::HWND> {
+    use slint::winit_030::winit::platform::windows::MonitorHandleExtWindows;
+    use windows_sys::Win32::Graphics::Gdi::{MONITOR_DEFAULTTONEAREST, MonitorFromWindow};
+    use windows_sys::Win32::UI::WindowsAndMessaging::GetForegroundWindow;
+
+    // SAFETY: plain queries; a window that is gone is answered with the nearest display.
+    unsafe {
+        let window = GetForegroundWindow();
+        let on = MonitorFromWindow(window, MONITOR_DEFAULTTONEAREST);
+        (!window.is_null() && on as isize != monitor.hmonitor()).then_some(window)
+    }
+}
+
 fn create(
     event_loop: &ActiveEventLoop,
     spec: &WindowSpec,
@@ -341,6 +357,11 @@ fn create(
     {
         attributes = with_app_icon(attributes);
     }
+    #[cfg(target_os = "windows")]
+    let in_front = spec
+        .fullscreen
+        .then(|| in_front_elsewhere(&monitor))
+        .flatten();
     if spec.fullscreen {
         attributes = attributes
             .with_decorations(false)
@@ -349,6 +370,11 @@ fn create(
     let window = event_loop
         .create_window(attributes)
         .map_err(|err| err.to_string())?;
+    #[cfg(target_os = "windows")]
+    if let Some(in_front) = in_front {
+        // SAFETY: a window that is gone by now is refused.
+        unsafe { windows_sys::Win32::UI::WindowsAndMessaging::SetForegroundWindow(in_front) };
+    }
     shared
         .windows
         .lock()

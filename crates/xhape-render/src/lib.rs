@@ -50,6 +50,8 @@ pub use projection::Projection;
 pub use timing::{DrawStats, ImportRefusal};
 pub use types::*;
 
+#[cfg(all(test, windows))]
+mod loss_tests;
 #[cfg(test)]
 mod tests;
 
@@ -65,6 +67,9 @@ pub enum RenderError {
     /// The adapter offers no way to show pictures on it (a display that has just gone).
     #[error("the window cannot be drawn on: the display takes no picture format")]
     NoFormat,
+    /// The window took no swap chain: another window is needed.
+    #[error("the window cannot be drawn on: {0}")]
+    Refused(String),
     #[error("no graphics adapter can draw on the window: {0}")]
     Adapter(#[from] wgpu::RequestAdapterError),
     #[error("the graphics device could not start: {0}")]
@@ -393,6 +398,9 @@ fn instance_descriptor() -> wgpu::InstanceDescriptor {
     {
         descriptor.backends = backends;
     }
+    if xhape_core::independent_devices() {
+        descriptor.backend_options.dx12.agility_sdk = Some(shared::own_runtime());
+    }
     descriptor
 }
 
@@ -411,6 +419,40 @@ impl HasDisplayHandle for WindowDisplay {
     }
 }
 
+/// A window of Windows, whose handle was asked for on its own thread: winit gives it on no other, and a lost device is
+/// replaced on the one that draws, also when the interface does not answer.
+struct Win32Window {
+    handle: wgpu::rwh::Win32WindowHandle,
+    /// Keeps the window open.
+    _window: std::sync::Arc<dyn Window>,
+}
+
+impl HasWindowHandle for Win32Window {
+    fn window_handle(&self) -> Result<wgpu::rwh::WindowHandle<'_>, wgpu::rwh::HandleError> {
+        let raw = wgpu::rwh::RawWindowHandle::Win32(self.handle);
+        // SAFETY: the window lives as long as `self`, and Direct3D takes its handle on any thread.
+        Ok(unsafe { wgpu::rwh::WindowHandle::borrow_raw(raw) })
+    }
+}
+
+impl HasDisplayHandle for Win32Window {
+    fn display_handle(&self) -> Result<wgpu::rwh::DisplayHandle<'_>, wgpu::rwh::HandleError> {
+        Ok(wgpu::rwh::DisplayHandle::windows())
+    }
+}
+
+/// `window` as one a surface can be made of on any thread, where the system allows it. Call it on the window's thread.
+fn on_any_thread(window: std::sync::Arc<dyn Window>) -> std::sync::Arc<dyn Window> {
+    let raw = window.window_handle().map(|handle| handle.as_raw());
+    match raw {
+        Ok(wgpu::rwh::RawWindowHandle::Win32(handle)) => std::sync::Arc::new(Win32Window {
+            handle,
+            _window: window,
+        }),
+        _ => window,
+    }
+}
+
 /// An instance to draw on `window` through OpenGL, which only draws on the windows of the display it
 /// was opened on; `None` when the screens use another API.
 fn gl_instance(window: &std::sync::Arc<dyn Window>) -> Option<wgpu::Instance> {
@@ -419,6 +461,21 @@ fn gl_instance(window: &std::sync::Arc<dyn Window>) -> Option<wgpu::Instance> {
         let display = WindowDisplay(std::sync::Arc::clone(window));
         wgpu::Instance::new(descriptor.with_display_handle(Box::new(display)))
     })
+}
+
+/// Makes the swap chain of a new surface. Windows refuses one to a window at full screen whose last one was of a lost
+/// device (asking again for 200 ms did not help), and wgpu panics when a surface without one is drawn on.
+fn configure(
+    surface: &wgpu::Surface<'_>,
+    device: &wgpu::Device,
+    config: &wgpu::SurfaceConfiguration,
+) -> Result<(), RenderError> {
+    let scope = device.push_error_scope(wgpu::ErrorFilter::Validation);
+    surface.configure(device, config);
+    match pollster::block_on(scope.pop()) {
+        None => Ok(()),
+        Some(error) => Err(RenderError::Refused(error.to_string())),
+    }
 }
 
 /// Presents one cleared black frame of `surface`, which needs no pipeline.
@@ -591,7 +648,7 @@ impl Screen {
     where
         W: HasWindowHandle + HasDisplayHandle + Send + Sync + 'static,
     {
-        let window: std::sync::Arc<dyn Window> = std::sync::Arc::new(window);
+        let window = on_any_thread(std::sync::Arc::new(window));
         let instance = compositor::instance_for(&window);
         let surface = instance.create_surface(std::sync::Arc::clone(&window))?;
         Ok(Target {
@@ -727,6 +784,13 @@ impl Screen {
     /// again with the next frame. On failure the screen stays as it was, lost, to try again later.
     pub fn recover(&mut self) -> Result<(), RenderError> {
         let instance = self.instance.clone();
+        // The swap chain of a D3D12 window belongs to the lost device, and the window takes no other while it lives.
+        if cfg!(windows)
+            && self.surface.is_some()
+            && let Some(maker) = self.surface_maker()
+        {
+            self.surface = Some(maker.make()?.0);
+        }
         let adapter = best_adapter(&instance, self.surface.as_ref())?;
         let size = (self.config.width, self.config.height);
         let (latency, errors) = (self.config.desired_maximum_frame_latency, self.errors());
@@ -795,7 +859,7 @@ impl Screen {
                     view_formats: vec![],
                     color_space: wgpu::SurfaceColorSpace::Auto,
                 };
-                surface.configure(&device, &config);
+                configure(surface, &device, &config)?;
                 // Before the pipelines below, which can take seconds to compile: the window shows
                 // black, not the system's white, while they are made.
                 show_black(&device, &queue, surface);
