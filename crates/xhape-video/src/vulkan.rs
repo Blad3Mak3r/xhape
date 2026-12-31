@@ -10,8 +10,8 @@ use std::sync::{Arc, OnceLock};
 
 use ash::vk;
 use ffmpeg_next::ffi::{
-    AVBufferRef, AVHWDeviceContext, AVHWDeviceType, AVHWFramesContext, AVPixelFormat,
-    av_buffer_ref, av_buffer_unref, av_hwdevice_ctx_create,
+    AVBufferRef, AVHWDeviceType, AVHWFramesContext, AVPixelFormat, av_buffer_ref, av_buffer_unref,
+    av_hwdevice_ctx_create,
 };
 use ffmpeg_next::frame;
 use windows::Win32::Foundation::{HANDLE, LUID};
@@ -31,8 +31,6 @@ struct Family {
     video: u32,
 }
 
-type QueueLock = unsafe extern "C" fn(*mut AVHWDeviceContext, u32, u32);
-
 /// `AVVulkanDeviceContext`.
 #[repr(C)]
 struct DeviceContext {
@@ -46,8 +44,8 @@ struct DeviceContext {
     instance_extensions_len: i32,
     device_extensions: *const *const c_char,
     device_extensions_len: i32,
-    lock_queue: Option<QueueLock>,
-    unlock_queue: Option<QueueLock>,
+    lock_queue: *const c_void,
+    unlock_queue: *const c_void,
     families: [Family; 64],
     families_len: i32,
     queue_flags: vk::DeviceQueueCreateFlags,
@@ -205,24 +203,13 @@ impl Sharer {
             vk::Format::G10X6_B10X6R10X6_2PLANE_420_UNORM_3PACK16 => true,
             _ => return None,
         };
-        // One that is also a reference is still the decoder's while it is shown.
-        if frame.images[1] != vk::Image::null()
-            || frame.offsets[0] != 0
-            || pool.layers != 1
-            || pool
-                .usage
-                .contains(vk::ImageUsageFlags::VIDEO_DECODE_DPB_KHR)
-        {
+        if frame.images[1] != vk::Image::null() || frame.offsets[0] != 0 || pool.layers != 1 {
             return None;
         }
         // SAFETY: the contexts are valid.
         unsafe {
             if self.gpu.is_none() {
-                self.gpu = Some(Gpu::new(
-                    (*frames).device_ref,
-                    (*frames).device_ctx,
-                    device,
-                )?);
+                self.gpu = Some(Gpu::new((*frames).device_ref, device)?);
             }
             if self
                 .pool
@@ -236,7 +223,7 @@ impl Sharer {
         let gpu = self.gpu.as_ref()?;
         // SAFETY: the frame, its contexts and the GPU's objects are of one device.
         let (image, handle) = unsafe {
-            gpu.hand_over(raw, frames, pool)?;
+            gpu.wait(raw, frames, pool)?;
             let memory = (*raw).memory[0];
             let handle = match self.handles.get(&memory) {
                 Some(handle) => Arc::clone(handle),
@@ -262,20 +249,13 @@ impl Sharer {
     }
 }
 
-/// What gives FFmpeg's pictures over to the screens, on FFmpeg's own device.
+/// FFmpeg's own device, to give its pictures over to the screens.
 struct Gpu {
     instance: ash::Instance,
     device: ash::Device,
-    context: *mut AVHWDeviceContext,
     physical: vk::PhysicalDevice,
     /// The families FFmpeg shares its pictures between.
     families: Vec<u32>,
-    queue: vk::Queue,
-    family: u32,
-    lock: Option<QueueLock>,
-    unlock: Option<QueueLock>,
-    commands: vk::CommandPool,
-    command: vk::CommandBuffer,
     luid: LUID,
     /// Keeps the device: the last to go.
     _device: Buffer,
@@ -283,12 +263,8 @@ struct Gpu {
 
 impl Gpu {
     /// # Safety
-    /// `hwctx` is the Vulkan part of `context`, which `reference` keeps alive.
-    unsafe fn new(
-        reference: *const AVBufferRef,
-        context: *mut AVHWDeviceContext,
-        hwctx: &DeviceContext,
-    ) -> Option<Self> {
+    /// `hwctx` is the Vulkan part of the device that `reference` keeps alive.
+    unsafe fn new(reference: *const AVBufferRef, hwctx: &DeviceContext) -> Option<Self> {
         // SAFETY: the handles are FFmpeg's, valid while the reference taken here is.
         unsafe {
             let held = Buffer::new(reference)?;
@@ -298,61 +274,33 @@ impl Gpu {
             let instance = ash::Instance::load(&entry, hwctx.instance);
             let device = ash::Device::load(instance.fp_v1_0(), hwctx.device);
             let mut ids = vk::PhysicalDeviceIDProperties::default();
-            let mut properties = vk::PhysicalDeviceProperties2::default().push_next(&mut ids);
+            let mut driver = vk::PhysicalDeviceDriverProperties::default();
+            let mut properties = vk::PhysicalDeviceProperties2::default()
+                .push_next(&mut ids)
+                .push_next(&mut driver);
             instance.get_physical_device_properties2(hwctx.physical, &mut properties);
-            if ids.device_luid_valid != vk::TRUE {
+            // shortcut: the image stays in the layout of the decoder, for which it may go on being a reference, and
+            // the screens read it as if it were in theirs. NVIDIA's driver is known to take it; another needs a
+            // barrier here, or `VK_KHR_unified_image_layouts` in FFmpeg.
+            if ids.device_luid_valid != vk::TRUE
+                || driver.driver_id != vk::DriverId::NVIDIA_PROPRIETARY
+            {
                 return None;
             }
             let luid = u64::from_le_bytes(ids.device_luid);
-            let known = hwctx
-                .families
-                .get(..usize::try_from(hwctx.families_len).ok()?)?;
+            let known = usize::try_from(hwctx.families_len).ok()?;
             let mut families = Vec::new();
-            for family in known {
+            for family in hwctx.families.get(..known)? {
                 let index = u32::try_from(family.index).ok()?;
                 if !families.contains(&index) {
                     families.push(index);
                 }
             }
-            let family = known
-                .iter()
-                .find(|family| family.flags.contains(vk::QueueFlags::COMPUTE))
-                .and_then(|family| u32::try_from(family.index).ok())?;
-            let queue = device.get_device_queue2(
-                &vk::DeviceQueueInfo2::default()
-                    .flags(hwctx.queue_flags)
-                    .queue_family_index(family),
-            );
-            if queue == vk::Queue::null() {
-                return None;
-            }
-            let commands = vk::CommandPoolCreateInfo::default()
-                .flags(vk::CommandPoolCreateFlags::RESET_COMMAND_BUFFER)
-                .queue_family_index(family);
-            let commands = device.create_command_pool(&commands, None).ok()?;
-            let buffers = vk::CommandBufferAllocateInfo::default()
-                .command_pool(commands)
-                .command_buffer_count(1);
-            let Some(command) = device
-                .allocate_command_buffers(&buffers)
-                .ok()
-                .and_then(|buffers| buffers.first().copied())
-            else {
-                device.destroy_command_pool(commands, None);
-                return None;
-            };
             Some(Self {
                 instance,
                 device,
-                context,
                 physical: hwctx.physical,
                 families,
-                queue,
-                family,
-                lock: hwctx.lock_queue,
-                unlock: hwctx.unlock_queue,
-                commands,
-                command,
                 luid: LUID {
                     LowPart: luid as u32,
                     HighPart: (luid >> 32) as i32,
@@ -362,87 +310,25 @@ impl Gpu {
         }
     }
 
-    /// Puts the picture in the layout the screens read it in, once it is decoded, and waits for it.
+    /// Waits for the GPU to have decoded the picture.
     ///
     /// # Safety
     /// `frame` is a frame of `frames`, whose Vulkan part is `pool`, on this device.
-    unsafe fn hand_over(
+    unsafe fn wait(
         &self,
         frame: *mut Frame,
         frames: *mut AVHWFramesContext,
         pool: &FramesContext,
     ) -> Option<()> {
-        const READ: vk::ImageLayout = vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL;
-        let commands = [vk::CommandBufferSubmitInfo::default().command_buffer(self.command)];
-        // SAFETY: the frame is only touched under its lock and the queue under its own, as FFmpeg asks; the command
-        // buffer is not in use, as each submission is waited for before the next one, and none follows a failed wait.
+        // SAFETY: the frame is only read under its lock, as FFmpeg asks.
         unsafe {
             if let Some(lock) = pool.lock_frame {
                 lock(frames, frame);
             }
-            let (semaphore, value) = ((*frame).semaphores[0], (*frame).values[0]);
-            let every = vk::PipelineStageFlags2::ALL_COMMANDS;
-            let wait = [vk::SemaphoreSubmitInfo::default()
-                .semaphore(semaphore)
-                .value(value)
-                .stage_mask(every)];
-            let signal = [vk::SemaphoreSubmitInfo::default()
-                .semaphore(semaphore)
-                .value(value + 1)
-                .stage_mask(every)];
-            let barrier = [vk::ImageMemoryBarrier2::default()
-                .src_stage_mask(every)
-                .src_access_mask(vk::AccessFlags2::MEMORY_WRITE)
-                .dst_stage_mask(every)
-                .dst_access_mask(vk::AccessFlags2::MEMORY_READ)
-                .old_layout((*frame).layouts[0])
-                .new_layout(READ)
-                .src_queue_family_index(vk::QUEUE_FAMILY_IGNORED)
-                .dst_queue_family_index(vk::QUEUE_FAMILY_IGNORED)
-                .image((*frame).images[0])
-                .subresource_range(vk::ImageSubresourceRange {
-                    aspect_mask: vk::ImageAspectFlags::COLOR,
-                    base_mip_level: 0,
-                    level_count: 1,
-                    base_array_layer: 0,
-                    layer_count: 1,
-                })];
-            let begin = vk::CommandBufferBeginInfo::default()
-                .flags(vk::CommandBufferUsageFlags::ONE_TIME_SUBMIT);
-            let recorded = self
-                .device
-                .begin_command_buffer(self.command, &begin)
-                .and_then(|()| {
-                    let barrier = vk::DependencyInfo::default().image_memory_barriers(&barrier);
-                    self.device.cmd_pipeline_barrier2(self.command, &barrier);
-                    self.device.end_command_buffer(self.command)
-                });
-            let submitted = recorded.and_then(|()| {
-                let submit = [vk::SubmitInfo2::default()
-                    .wait_semaphore_infos(&wait)
-                    .command_buffer_infos(&commands)
-                    .signal_semaphore_infos(&signal)];
-                if let Some(lock) = self.lock {
-                    lock(self.context, self.family, 0);
-                }
-                let submitted = self
-                    .device
-                    .queue_submit2(self.queue, &submit, vk::Fence::null());
-                if let Some(unlock) = self.unlock {
-                    unlock(self.context, self.family, 0);
-                }
-                submitted
-            });
-            if submitted.is_ok() {
-                (*frame).values[0] = value + 1;
-                (*frame).layouts[0] = READ;
-                (*frame).access[0] = vk::AccessFlags2::MEMORY_READ;
-            }
+            let (semaphores, values) = ([(*frame).semaphores[0]], [(*frame).values[0]]);
             if let Some(unlock) = pool.unlock_frame {
                 unlock(frames, frame);
             }
-            submitted.ok()?;
-            let (semaphores, values) = ([semaphore], [value + 1]);
             let wait = vk::SemaphoreWaitInfo::default()
                 .semaphores(&semaphores)
                 .values(&values);
@@ -502,13 +388,5 @@ impl Gpu {
             families: self.families.clone(),
             next: pool.create_next as usize,
         }
-    }
-}
-
-impl Drop for Gpu {
-    fn drop(&mut self) {
-        // SAFETY: the device is still held; the pool's only command buffer may be in use after a failed wait only, and
-        // then the device is lost or hung.
-        unsafe { self.device.destroy_command_pool(self.commands, None) };
     }
 }
