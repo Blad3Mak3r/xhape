@@ -75,6 +75,8 @@ fn draws(screen: &mut Screen) -> bool {
 
 #[test]
 fn a_window_should_draw_again_after_windows_removed_its_device_with_the_ui_still_open() {
+    // The device it removes is the one of every screen that shares.
+    let _alone = crate::compositor::tests::alone();
     let Ok(ui) = SharedGpu::request() else {
         return;
     };
