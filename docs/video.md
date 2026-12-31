@@ -67,7 +67,7 @@ that sends and receives a picture needs the runtime: `cargo test -p xhape-ndi --
   itself with one thread; that, or a decode error on the GPU, reopens the decoder on the CPU with all its threads and
   tries the frame again, and the file stays on the CPU from then on. On Windows D3D12VA comes first (see [diagnostics](diagnostics.md)), except, with
   FFmpeg before 9.1, for HEVC coded in more lines than it makes the texture for (2176 for 2160, as NVENC does), which
-  would lose the GPU for the whole app. `decoding()` says which it is. Probing and thumbnails use `open`, on the CPU.
+  would lose the GPU for the whole app. On Linux the frames of VA-API can stay in the GPU as well (`XHAPE_DMABUF_DECODE=1`, same page). `decoding()` says which it is. Probing and thumbnails use `open`, on the CPU.
   Resolume DXV in its DXT1 ("Normal Quality") and DXT5 ("High Quality", with alpha) variants, at a size that is a
   multiple of 4, takes a shorter way: the CPU only undoes the file's light compression (`dxv.rs`, after FFmpeg's `dxv`
   decoder) and the blocks reach the GPU as a BC1 or BC3 texture, an eighth or a quarter of the data of RGBA
