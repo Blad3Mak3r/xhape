@@ -28,7 +28,7 @@ use windows::Win32::Graphics::Dxgi::{
 };
 use windows::Win32::System::Threading::WaitForSingleObject;
 use windows::core::{Interface, PCWSTR};
-use xhape_core::{SharedFormat, SharedPicture, Yuv420};
+use xhape_core::{SharedFormat, SharedPicture, VulkanImage, Yuv420};
 
 /// `AVD3D12VADeviceContext`.
 #[repr(C)]
@@ -139,18 +139,27 @@ impl Drop for Held {
     }
 }
 
-/// A decoded frame in its D3D12 texture, or in a D3D11 one (see [`crate::d3d11`]).
+/// Where a decoded frame is.
+#[derive(Debug)]
+pub(crate) struct Source {
+    pub(crate) handle: Arc<Handle>,
+    /// The texture of the chroma, when it is not in the same one.
+    pub(crate) chroma: Option<Arc<Handle>>,
+    /// The Vulkan image, when it is one.
+    pub(crate) image: Option<VulkanImage>,
+    pub(crate) layer: u32,
+    /// The whole texture's width, height and array layers.
+    pub(crate) texture: (u32, u32, u32),
+}
+
+/// A decoded frame in its D3D12 texture, or in one of [`crate::d3d11`] or [`crate::vulkan`].
 #[derive(Debug)]
 struct Picture {
+    /// Before `frame`, which keeps what it points to.
+    source: Source,
     frame: Held,
-    handle: Arc<Handle>,
-    /// The texture of the chroma, when it is not in the same one.
-    chroma: Option<Arc<Handle>>,
-    layer: u32,
     /// The picture's own width and height.
     size: (u32, u32),
-    /// The whole texture's width, height and array layers.
-    texture: (u32, u32, u32),
     format: Yuv420,
     planes: OnceLock<Option<Arc<[u8]>>>,
 }
@@ -169,23 +178,23 @@ impl std::fmt::Debug for Held {
 
 impl SharedPicture for Picture {
     fn handle(&self) -> isize {
-        self.handle.raw
+        self.source.handle.raw
     }
 
     fn key(&self) -> u64 {
-        self.handle.key
+        self.source.handle.key
     }
 
     fn adapter_luid(&self) -> u64 {
-        self.handle.luid
+        self.source.handle.luid
     }
 
     fn texture_size(&self) -> (u32, u32, u32) {
-        self.texture
+        self.source.texture
     }
 
     fn array_layer(&self) -> u32 {
-        self.layer
+        self.source.layer
     }
 
     fn format(&self) -> SharedFormat {
@@ -193,7 +202,14 @@ impl SharedPicture for Picture {
     }
 
     fn chroma(&self) -> Option<(isize, u64)> {
-        self.chroma.as_ref().map(|chroma| (chroma.raw, chroma.key))
+        self.source
+            .chroma
+            .as_ref()
+            .map(|chroma| (chroma.raw, chroma.key))
+    }
+
+    fn vulkan(&self) -> Option<&VulkanImage> {
+        self.source.image.as_ref()
     }
 
     fn planes(&self) -> Option<Arc<[u8]>> {
@@ -305,25 +321,26 @@ impl Sharer {
         };
         shared_picture(
             picture,
-            (handle, None),
-            u32::try_from(source.subresource_index).ok()?,
-            (
-                u32::try_from(desc.Width).ok()?,
-                desc.Height,
-                u32::from(desc.DepthOrArraySize),
-            ),
+            Source {
+                handle,
+                chroma: None,
+                image: None,
+                layer: u32::try_from(source.subresource_index).ok()?,
+                texture: (
+                    u32::try_from(desc.Width).ok()?,
+                    desc.Height,
+                    u32::from(desc.DepthOrArraySize),
+                ),
+            },
             format(wide),
         )
     }
 }
 
-/// `picture`, a frame on the GPU, as the one in `layer` of the texture the first handle opens, of the size `texture`;
-/// the second handle is of its chroma when that is in a texture of its own.
+/// `picture`, a frame on the GPU that is in `source`.
 pub(crate) fn shared_picture(
     picture: &frame::Video,
-    (handle, chroma): (Arc<Handle>, Option<Arc<Handle>>),
-    layer: u32,
-    texture: (u32, u32, u32),
+    source: Source,
     format: Yuv420,
 ) -> Option<Arc<dyn SharedPicture>> {
     // SAFETY: `picture` is a valid frame; the clone is a new reference to it.
@@ -332,12 +349,9 @@ pub(crate) fn shared_picture(
         return None;
     }
     Some(Arc::new(Picture {
+        source,
         frame,
-        handle,
-        chroma,
-        layer,
         size: (picture.width(), picture.height()),
-        texture,
         format,
         planes: OnceLock::new(),
     }))

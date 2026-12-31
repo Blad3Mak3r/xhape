@@ -57,6 +57,11 @@ pub trait SharedPicture: std::fmt::Debug + Send + Sync {
         None
     }
 
+    /// How its image was made, when it is one of Vulkan: then [`Self::handle`] is of its memory.
+    fn vulkan(&self) -> Option<&VulkanImage> {
+        None
+    }
+
     /// The picture copied to memory, made on the first call, for what cannot open the texture: its
     /// planes (see [`crate::yuv420_len`]) or packed RGBA. `None` when the copy fails.
     fn planes(&self) -> Option<Arc<[u8]>>;
@@ -117,7 +122,7 @@ pub fn d3d12_decode_requested() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     *ON.get_or_init(|| {
         cfg!(windows)
-            && !vulkan_trial()
+            && vulkan_trial().is_none()
             && match std::env::var("XHAPE_D3D12_DECODE").as_deref() {
                 Ok("1") => true,
                 Ok("0") => false,
@@ -126,9 +131,39 @@ pub fn d3d12_decode_requested() -> bool {
     })
 }
 
-/// Whether the trial of pictures kept in the GPU for screens on Vulkan is on (Windows only): `XHAPE_VULKAN_DECODE=1`,
-/// read once. It takes the place of [`d3d12_decode_requested`]; without the variable nothing changes.
-pub fn vulkan_trial() -> bool {
-    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *ON.get_or_init(|| cfg!(windows) && std::env::var("XHAPE_VULKAN_DECODE").as_deref() == Ok("1"))
+/// How the trial of pictures kept in the GPU for screens on Vulkan gives them the decoder's.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum VulkanTrial {
+    /// D3D11VA decodes and the GPU copies each plane into a texture that Vulkan opens.
+    Copy,
+    /// Vulkan Video decodes and the screens open the memory of its pictures: no copy at all.
+    Video,
+}
+
+/// The trial asked for with `XHAPE_VULKAN_DECODE=copy` or `=video` (Windows only), read once. It takes the place of
+/// [`d3d12_decode_requested`]; without the variable nothing changes.
+pub fn vulkan_trial() -> Option<VulkanTrial> {
+    static TRIAL: std::sync::OnceLock<Option<VulkanTrial>> = std::sync::OnceLock::new();
+    *TRIAL.get_or_init(|| match std::env::var("XHAPE_VULKAN_DECODE").as_deref() {
+        Ok("copy") if cfg!(windows) => Some(VulkanTrial::Copy),
+        Ok("video") if cfg!(windows) => Some(VulkanTrial::Video),
+        _ => None,
+    })
+}
+
+/// How a picture's Vulkan image was made, in Vulkan's own numbers. Another device of the same driver makes one just
+/// like it to open its memory.
+#[derive(Debug, Clone)]
+pub struct VulkanImage {
+    /// The bytes of its memory, whose handle is [`SharedPicture::handle`].
+    pub memory: u64,
+    pub format: i32,
+    pub size: (u32, u32),
+    pub flags: u32,
+    pub usage: u32,
+    pub tiling: i32,
+    /// The queue families it is shared between.
+    pub families: Vec<u32>,
+    /// The address of what follows in its description (the video profiles), valid while the picture is held.
+    pub next: usize,
 }

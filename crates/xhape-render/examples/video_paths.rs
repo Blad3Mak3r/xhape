@@ -4,8 +4,8 @@
 //! `cargo run --release -p xhape-render --example video_paths -- <clip> [seconds] [rounds]`
 //!
 //! - `dx12`: D3D12VA, opened by a Direct3D 12 screen with no copy. What Xhape does.
-//! - `vulkan-copy`: D3D11VA, whose planes are written into textures that a Vulkan screen opens: one copy inside the GPU
-//!   (see `xhape_core::vulkan_trial`).
+//! - `vulkan-video`: Vulkan Video, whose pictures a Vulkan screen opens with no copy (see `xhape_core::vulkan_trial`).
+//! - `vulkan-copy`: D3D11VA, whose planes are written into textures that a Vulkan screen opens: one copy inside the GPU.
 //! - `vulkan-memory`: D3D11VA copied to memory and back, which is Vulkan as Xhape has it.
 //!
 //! Before the clock starts, each way draws some pictures offscreen from the shared texture and from their copy in
@@ -30,9 +30,10 @@ use xhape_video::{Frame, PlayerState, Texture, VideoFile, VideoPlayer};
 type Failure = Box<dyn std::error::Error + Send + Sync>;
 
 /// Each way with the environment that asks for it.
-const WAYS: [(&str, &[(&str, &str)]); 3] = [
+const WAYS: [(&str, &[(&str, &str)]); 4] = [
     ("dx12", &[("XHAPE_D3D12_DECODE", "1")]),
-    ("vulkan-copy", &[("XHAPE_VULKAN_DECODE", "1")]),
+    ("vulkan-video", &[("XHAPE_VULKAN_DECODE", "video")]),
+    ("vulkan-copy", &[("XHAPE_VULKAN_DECODE", "copy")]),
     (
         "vulkan-memory",
         &[("XHAPE_D3D12_DECODE", "0"), ("WGPU_BACKEND", "vulkan")],

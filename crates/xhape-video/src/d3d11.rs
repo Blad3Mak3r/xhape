@@ -1,5 +1,5 @@
 //! The trial of [`xhape_core::vulkan_trial`]: decoding with D3D11VA into textures that a Vulkan screen opens. Only
-//! `XHAPE_VULKAN_DECODE` turns it on; the pictures of everyone else come from [`crate::d3d12`].
+//! `XHAPE_VULKAN_DECODE=copy` turns it on; the pictures of everyone else come from [`crate::d3d12`].
 //!
 //! Vulkan cannot open the decoder's NV12 or P010 texture itself: nothing says where Direct3D keeps its second plane, and
 //! an NVIDIA RTX 4080 reported errors as soon as one was drawn. So a pass on the GPU writes each plane into a texture
@@ -42,7 +42,7 @@ use windows::Win32::System::Threading::{CreateEventW, WaitForSingleObject};
 use windows::core::{Interface, PCWSTR, s};
 use xhape_core::{SharedPicture, Yuv420};
 
-use crate::d3d12::{Handle, WAIT_MS, shared_picture};
+use crate::d3d12::{Handle, Source, WAIT_MS, shared_picture};
 
 /// `AVD3D11VADeviceContext`.
 #[repr(C)]
@@ -317,8 +317,14 @@ impl Sharer {
         if !self.reached.as_ref().is_some_and(Reached::wait) {
             return None;
         }
-        let size = (desc.Width, desc.Height, 1);
-        shared_picture(picture, (luma, Some(chroma)), 0, size, format(wide))
+        let source = Source {
+            handle: luma,
+            chroma: Some(chroma),
+            image: None,
+            layer: 0,
+            texture: (desc.Width, desc.Height, 1),
+        };
+        shared_picture(picture, source, format(wide))
     }
 
     /// Writes the planes of picture `index` of the decoder's texture into a free pair, and answers their handles.

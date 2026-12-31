@@ -67,7 +67,7 @@ struct Opened {
 pub(crate) fn backend() -> Option<wgpu::Backends> {
     static CHOICE: std::sync::OnceLock<Option<wgpu::Backends>> = std::sync::OnceLock::new();
     *CHOICE.get_or_init(|| {
-        if xhape_core::vulkan_trial() {
+        if xhape_core::vulkan_trial().is_some() {
             return Some(wgpu::Backends::VULKAN);
         }
         if !cfg!(windows)
@@ -88,7 +88,7 @@ pub(crate) fn backend() -> Option<wgpu::Backends> {
 /// The features a screen asks of the adapter to open pictures, where it has them.
 pub(crate) fn features(adapter: &wgpu::Adapter) -> wgpu::Features {
     #[cfg(windows)]
-    if xhape_core::vulkan_trial() {
+    if xhape_core::vulkan_trial().is_some() {
         return adapter.features() & crate::vulkan_import::FEATURES;
     }
     if cfg!(windows) && xhape_core::d3d12_decode_requested() {
@@ -97,6 +97,19 @@ pub(crate) fn features(adapter: &wgpu::Adapter) -> wgpu::Features {
     } else {
         wgpu::Features::empty()
     }
+}
+
+/// The device of a screen that opens the images of Vulkan Video, in that trial.
+pub(crate) fn trial_device(
+    adapter: &wgpu::Adapter,
+    descriptor: &wgpu::DeviceDescriptor<'_>,
+) -> Option<Result<(wgpu::Device, wgpu::Queue), wgpu::RequestDeviceError>> {
+    #[cfg(windows)]
+    if xhape_core::vulkan_trial() == Some(xhape_core::VulkanTrial::Video) {
+        return crate::vulkan_import::request_device(adapter, descriptor);
+    }
+    let _ = (adapter, descriptor);
+    None
 }
 
 impl Shared {
@@ -188,7 +201,7 @@ impl Shared {
         use wgpu::{Features, TextureAspect, TextureFormat};
         use xhape_core::SharedFormat;
 
-        if xhape_core::vulkan_trial() {
+        if xhape_core::vulkan_trial().is_some() {
             return self.import_vulkan(device, picture);
         }
         let (texture_format, needs) = match picture.format() {
@@ -271,7 +284,7 @@ impl Shared {
         })
     }
 
-    /// `picture`, whose planes are in a texture each, on a Vulkan screen.
+    /// `picture`, whose planes are in a texture each or in a Vulkan image, on a Vulkan screen.
     #[cfg(windows)]
     fn import_vulkan(
         &mut self,
@@ -280,10 +293,7 @@ impl Shared {
     ) -> Result<Imported, ImportRefusal> {
         use wgpu::TextureFormat;
 
-        // A texture with both planes is not to be opened: see `xhape-video`'s `d3d11.rs`.
-        let (xhape_core::SharedFormat::Yuv(format), Some((chroma, chroma_key))) =
-            (picture.format(), picture.chroma())
-        else {
+        let xhape_core::SharedFormat::Yuv(format) = picture.format() else {
             return Err(ImportRefusal::MissingFormat);
         };
         let formats = if format.wide {
@@ -302,11 +312,39 @@ impl Shared {
         if luid != picture.adapter_luid() {
             return Err(ImportRefusal::OtherAdapter);
         }
-        let (width, height, _) = picture.texture_size();
-        let half = (width.div_ceil(2), height.div_ceil(2));
-        let luma = (picture.handle(), picture.key(), formats[0], (width, height));
-        let luma = self.open_vulkan(device, luma)?;
-        let chroma = self.open_vulkan(device, (chroma, chroma_key, formats[1], half))?;
+        let (key, handle) = (picture.key(), picture.handle());
+        let (luma, chroma) = if let Some(image) = picture.vulkan() {
+            let texture = self.open_vulkan(key, || {
+                crate::vulkan_import::open_image(device, handle, image, format.wide)
+            })?;
+            let plane = |aspect, format| {
+                texture.create_view(&wgpu::TextureViewDescriptor {
+                    label: Some("shared picture"),
+                    format: Some(format),
+                    aspect,
+                    ..Default::default()
+                })
+            };
+            (
+                plane(wgpu::TextureAspect::Plane0, formats[0]),
+                plane(wgpu::TextureAspect::Plane1, formats[1]),
+            )
+        } else {
+            // A Direct3D texture with both planes is not to be opened: see `xhape-video`'s `d3d11.rs`.
+            let (chroma, chroma_key) = picture.chroma().ok_or(ImportRefusal::MissingFormat)?;
+            let (width, height, _) = picture.texture_size();
+            let half = (width.div_ceil(2), height.div_ceil(2));
+            let mut open = |key, handle, format, size| {
+                let texture = self.open_vulkan(key, || {
+                    crate::vulkan_import::open(device, handle, format, size)
+                })?;
+                Ok(texture.create_view(&Default::default()))
+            };
+            (
+                open(key, handle, formats[0], (width, height))?,
+                open(chroma_key, chroma, formats[1], half)?,
+            )
+        };
         self.held.push_back((self.frame, Arc::clone(picture)));
         Ok(Imported::Planes {
             luma,
@@ -319,17 +357,17 @@ impl Shared {
     #[cfg(windows)]
     fn open_vulkan(
         &mut self,
-        device: &wgpu::Device,
-        (handle, key, format, size): (isize, u64, wgpu::TextureFormat, (u32, u32)),
-    ) -> Result<wgpu::TextureView, ImportRefusal> {
+        key: u64,
+        open: impl FnOnce() -> Result<wgpu::Texture, ImportRefusal>,
+    ) -> Result<wgpu::Texture, ImportRefusal> {
         if let Some((texture, used)) = self.opened_vulkan.get_mut(&key) {
             *used = self.frame;
-            return Ok(texture.create_view(&Default::default()));
+            return Ok(texture.clone());
         }
-        let texture = crate::vulkan_import::open(device, handle, format, size)?;
-        let view = texture.create_view(&Default::default());
-        self.opened_vulkan.insert(key, (texture, self.frame));
-        Ok(view)
+        let texture = open()?;
+        self.opened_vulkan
+            .insert(key, (texture.clone(), self.frame));
+        Ok(texture)
     }
 
     /// `target` as a texture to draw into.

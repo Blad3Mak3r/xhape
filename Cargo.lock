@@ -8954,6 +8954,7 @@ dependencies = [
 name = "xhape-video"
 version = "0.15.1"
 dependencies = [
+ "ash",
  "ffmpeg-next",
  "jpeg-encoder",
  "libc",
