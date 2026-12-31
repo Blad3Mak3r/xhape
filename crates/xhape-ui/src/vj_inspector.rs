@@ -555,8 +555,11 @@ impl InspectorView {
         project: &Project,
         focus: &Focus<'_>,
         heavy: &std::collections::HashSet<String>,
+        heard: bool,
         say: &Say<'_>,
     ) {
+        // The sound of a file is found after its clip is drawn.
+        self.dirty |= std::mem::replace(&mut self.state.heard, heard) != heard;
         if !std::mem::take(&mut self.dirty) {
             return;
         }

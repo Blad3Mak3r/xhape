@@ -4,9 +4,10 @@ use super::decode::Decoded;
 
 /// Frames each piece is played for before it gives way to the next (32 ms): long enough for a period of the lowest
 /// notes, short enough that a beat is not heard twice.
-const HOP: usize = 1536;
-/// How far around its place the next piece is looked for.
+pub const HOP: usize = 1536;
 const REACH: isize = 768;
+/// The farthest from its place the next piece is looked for.
+pub const LEAD: usize = REACH as usize + COARSE;
 /// The search compares and moves in steps of this many frames first, then frame by frame around the best.
 const COARSE: usize = 8;
 const FINE: usize = 4;
@@ -60,8 +61,8 @@ pub fn stretched(decoded: &Decoded, speed: Speed) -> Decoded {
     }
 }
 
-/// Where around `place` the wave looks most like what follows `leaving`.
-fn best(mono: &[f32], leaving: isize, place: isize) -> isize {
+/// Where around `place` (at most [`LEAD`] frames from it) the wave looks most like what follows `leaving`.
+pub fn best(mono: &[f32], leaving: isize, place: isize) -> isize {
     // How alike the two are, 1 when they are the same wave.
     let alike = |candidate: isize, step: usize| {
         let (mut both, mut power) = (0.0f32, 1.0f32);

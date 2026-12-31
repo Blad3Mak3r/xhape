@@ -388,6 +388,11 @@ pub enum VjOp {
         clip: String,
         value: f32,
     },
+    /// Whether the clip's sound keeps its pitch at any speed.
+    ClipKeepPitch {
+        clip: String,
+        on: bool,
+    },
     /// How long a still image or a generator lasts, in seconds, from [`MIN_DURATION`] to
     /// [`MAX_DURATION`]; a video keeps the length of its file.
     ClipDuration {
@@ -728,6 +733,7 @@ impl VjOp {
             | Self::ClipDirection { clip, .. }
             | Self::ClipTrigger { clip, .. }
             | Self::ClipIgnoreColumn { clip, .. }
+            | Self::ClipKeepPitch { clip, .. }
             | Self::ClipFit { clip, .. } => Some(clip),
             _ => None,
         }

@@ -6,9 +6,11 @@
 //! A voice follows the clip's playhead as a [`Course`]: where the playhead was on the grid's clock
 //! and how fast it moves, which the callback reads at a fractional frame with linear
 //! interpolation. The sound is varispeed: its pitch follows the speed, it plays backwards in
-//! reverse and is silent while paused. The callback cannot count beats, so a clip that lasts a
-//! number of beats is turned into its speed when the mix is built, and the mix is built again when
-//! the tempo changes. When a new mix moves a voice to somewhere else (a scrub, a cue, a clip that
+//! reverse and is silent while paused. A clip can keep its pitch instead: [`Grains`] of its sound
+//! at its natural pace, each taken from around the playhead.
+//!
+//! The callback cannot count beats, so a clip that lasts a number of beats is turned into its speed
+//! when the mix is built, and the mix is built again when the tempo changes. When a new mix moves a voice to somewhere else (a scrub, a cue, a clip that
 //! ends or starts moving), the old voice fades out and the new one fades in over one chunk, about
 //! 5 ms, so the jump does not click. A loop wrapping around is not smoothed: it is as continuous
 //! as the video's own loop is.
@@ -22,6 +24,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
+use xhape_audio::stretch::{HOP, LEAD, best};
 use xhape_audio::{Decoded, ENGINE_RATE};
 use xhape_project::playhead::{Course, SLICES};
 use xhape_project::vj::Direction;
@@ -160,6 +163,8 @@ pub struct GridVoice {
     /// Linear gain: the layer's volume, master and crossfader side.
     pub gain: f32,
     pub ramp: Option<Ramp>,
+    /// The sound keeps its pitch whatever its pace, instead of following it.
+    pub keep_pitch: bool,
     /// Which of its streamed sound's reading slots this voice writes; assigned by
     /// [`GridAudio::set`].
     pub watch: usize,
@@ -171,6 +176,27 @@ const SLICE_FADE: f64 = 0.004;
 /// How far apart two courses are, in frames, when the voice is taken to have jumped.
 const JUMP: f64 = ENGINE_RATE as f64 * 0.01;
 
+/// The two pieces of sound a voice that keeps its pitch is made of now, one giving way to the other
+/// over [`HOP`] frames. Where they start is counted as [`Course::u`], so they loop, bounce and end
+/// as the clip does.
+#[derive(Debug, Clone, Copy)]
+struct Grains {
+    leaving: f64,
+    entering: f64,
+    /// How many frames of them have been played.
+    played: usize,
+}
+
+/// What the callback remembers of a voice from one chunk to the next.
+#[derive(Debug, Clone, Copy, Default)]
+struct Trace {
+    key: u64,
+    /// The gain it ended the last chunk on.
+    gain: f32,
+    /// `None` until a voice that keeps its pitch is heard.
+    grains: Option<Grains>,
+}
+
 impl GridVoice {
     /// Which frame of the sound plays `seconds` after the course's anchor, fractional; `None` when
     /// it is silent: the clip is paused or played once and has ended, or the sound is shorter than
@@ -179,24 +205,29 @@ impl GridVoice {
         if self.course.rate == 0.0 {
             return None;
         }
-        let place = self.course.at_seconds(seconds)?;
+        self.frame(self.course.u + seconds * self.course.rate)
+    }
+
+    /// Which frame of the sound is at `u`, counted as the course's.
+    fn frame(&self, u: f64) -> Option<f64> {
+        let place = self.course.motion.place(u)?;
         let frame = place * self.length.as_secs_f64() * f64::from(ENGINE_RATE);
         (frame >= 0.0 && frame < self.audio.frames() as f64).then_some(frame)
     }
 
-    /// How far through its slice a clip played at random is `seconds` after the course's anchor, 0
-    /// to 1, and how many seconds a slice lasts; `None` for the other directions.
-    fn slice_at(&self, seconds: f64) -> Option<(f64, f64)> {
+    /// How far through its slice a clip played at random is at `u`, 0 to 1, and how many seconds a
+    /// slice lasts at `rate`; `None` for the other directions.
+    fn slice_at(&self, u: f64, rate: f64) -> Option<(f64, f64)> {
         if self.course.motion.direction != Direction::Random {
             return None;
         }
-        let at = (self.course.u + seconds * self.course.rate) * SLICES as f64;
-        Some((at - at.floor(), 1.0 / (self.course.rate * SLICES as f64)))
+        let at = u * SLICES as f64;
+        Some((at - at.floor(), 1.0 / (rate * SLICES as f64)))
     }
 
     /// The gain that takes the click out of the jumps between slices.
-    fn slice_gain(&self, seconds: f64) -> f32 {
-        self.slice_at(seconds).map_or(1.0, |(inside, lasts)| {
+    fn slice_gain(&self, u: f64, rate: f64) -> f32 {
+        self.slice_at(u, rate).map_or(1.0, |(inside, lasts)| {
             (inside.min(1.0 - inside) * lasts / SLICE_FADE).min(1.0) as f32
         })
     }
@@ -206,6 +237,16 @@ impl GridVoice {
         if matches!(self.audio, VoiceAudio::Live(_)) {
             return false;
         }
+        if self.keep_pitch != other.keep_pitch {
+            return true;
+        }
+        // Grains are counted in the region, and go its way: in another one they are somewhere else.
+        let (a, b) = (&self.course.motion, &other.course.motion);
+        if self.keep_pitch
+            && (a.region, a.direction, a.playback) != (b.region, b.direction, b.playback)
+        {
+            return true;
+        }
         let at = |voice: &Self| voice.frame_at(now.as_secs_f64() - voice.course.time.as_secs_f64());
         match (at(self), at(other)) {
             (Some(a), Some(b)) => (a - b).abs() > JUMP,
@@ -214,14 +255,75 @@ impl GridVoice {
         }
     }
 
+    /// The sound at `u` at its natural pace, which moves `step` a frame: its nearest frame.
+    fn natural(&self, samples: &mut Samples<'_>, u: f64, step: f64) -> [f32; 2] {
+        let frame = self.frame(u).map(|frame| frame.round() as usize);
+        let Some(frame) = frame.filter(|frame| *frame < self.audio.frames()) else {
+            return [0.0; 2];
+        };
+        let gain = self.slice_gain(u, step.abs() * f64::from(ENGINE_RATE));
+        [0, 1].map(|side| samples.get(frame, side) * gain)
+    }
+
+    /// The next frame of the sound with its pitch kept, the playhead being at `u`. Pieces are joined
+    /// where the wave goes on best, as [`xhape_audio::stretch`] does for a whole file.
+    fn stretched(
+        &self,
+        grains: &mut Option<Grains>,
+        samples: &mut [Samples<'_>; 2],
+        u: f64,
+    ) -> [f32; 2] {
+        let frames = f64::from(self.course.motion.region.span())
+            * self.length.as_secs_f64()
+            * f64::from(ENGINE_RATE);
+        let step = self.course.rate.signum() / frames;
+        let now = grains.get_or_insert_with(|| {
+            // Both are the same at first, so it can start anywhere in them: apart from the other
+            // voices, so that clips launched together do not all look for a piece at once.
+            let played = self.key as usize % HOP;
+            let start = u - played as f64 * step;
+            Grains {
+                leaving: start,
+                entering: start,
+                played,
+            }
+        });
+        if now.played == HOP {
+            let leaving = now.entering + HOP as f64 * step;
+            // What follows the piece that ends, and then the sound around the playhead.
+            let mut mono = [0.0f32; 2 * (HOP + LEAD)];
+            let (goes_on, around) = mono.split_at_mut(HOP);
+            let from = u - LEAD as f64 * step;
+            for (part, start) in [(goes_on, leaving), (around, from)] {
+                for (at, value) in part.iter_mut().enumerate() {
+                    let [l, r] = self.natural(&mut samples[0], start + at as f64 * step, step);
+                    *value = l + r;
+                }
+            }
+            let found = best(&mono, 0, (HOP + LEAD) as isize) - HOP as isize;
+            *now = Grains {
+                leaving,
+                entering: from + found as f64 * step,
+                played: 0,
+            };
+        }
+        let along = now.played as f64 * step;
+        let up = 0.5 - 0.5 * (now.played as f32 / HOP as f32 * std::f32::consts::PI).cos();
+        now.played += 1;
+        let from = self.natural(&mut samples[0], now.leaving + along, step);
+        let to = self.natural(&mut samples[1], now.entering + along, step);
+        [0, 1].map(|side| from[side] + (to[side] - from[side]) * up)
+    }
+
     /// Adds the sound for the frames from the grid time `now` on to `left` and `right`, with the
     /// voice's gain moving linearly from `previous` to `target` across them. The clock runs at
-    /// `pace` times real time.
+    /// `pace` times real time. `grains` is where the last chunk left a voice that keeps its pitch.
     fn add(
         &self,
         now: Duration,
         pace: f64,
         (previous, target): (f32, f32),
+        grains: &mut Option<Grains>,
         left: &mut [f32],
         right: &mut [f32],
     ) {
@@ -230,6 +332,7 @@ impl GridVoice {
         let fade = |at| self.ramp.map_or(1.0, |ramp| ramp.at(at));
         let (from, to) = (previous * fade(now), target * fade(end));
         if from <= 0.0 && to <= 0.0 {
+            *grains = None;
             return;
         }
         if let VoiceAudio::Live(audio) = &self.audio {
@@ -240,33 +343,44 @@ impl GridVoice {
             return;
         }
         let base = now.as_secs_f64() - self.course.time.as_secs_f64();
-        let mut samples = match &self.audio {
-            VoiceAudio::Memory(audio) => Samples::Memory(&audio.samples),
+        let reader = || match &self.audio {
             VoiceAudio::Streamed(audio) => Samples::Streamed(audio.cursor()),
-            VoiceAudio::Live(_) => return,
+            VoiceAudio::Memory(audio) => Samples::Memory(&audio.samples),
+            VoiceAudio::Live(_) => Samples::Memory(&[]),
         };
+        let mut samples = [reader(), reader()];
         let mut reached = (None, 0.0);
         for out in 0..frames {
             let seconds = base + out as f64 * pace / f64::from(ENGINE_RATE);
-            let Some(frame) = self.frame_at(seconds) else {
+            let u = self.course.u + seconds * self.course.rate;
+            let gain = SCALE * (from + (to - from) * (out as f32 / frames as f32));
+            if self.keep_pitch {
+                let [l, r] = self.stretched(grains, &mut samples, u);
+                left[out] += l * gain;
+                right[out] += r * gain;
+            }
+            let Some(frame) = self.frame(u) else {
                 continue;
             };
+            reached = (reached.0.or(Some(frame)), frame);
+            if self.keep_pitch {
+                continue;
+            }
             // Linear interpolation between this frame and the next, which the last one lacks.
             let (first, mix) = (frame as usize, (frame - frame.floor()) as f32);
             let next = (first + 1).min(self.audio.frames() - 1);
-            let gain = SCALE
-                * (from + (to - from) * (out as f32 / frames as f32))
-                * self.slice_gain(seconds);
+            let gain = gain * self.slice_gain(u, self.course.rate);
+            let samples = &mut samples[0];
             for (side, buffer) in [(0, &mut left[out]), (1, &mut right[out])] {
                 let a = samples.get(first, side);
                 *buffer += (a + (samples.get(next, side) - a) * mix) * gain;
             }
-            reached = (reached.0.or(Some(frame)), frame);
         }
         if let (VoiceAudio::Streamed(audio), (Some(first), last)) = (&self.audio, reached) {
             // A slice starts anywhere in the sound: every other tenth of a second the voice asks for
             // the next one, so it is read before the jump.
-            if let Some((inside, lasts)) = self.slice_at(base)
+            if let Some((inside, lasts)) =
+                self.slice_at(self.course.u + base * self.course.rate, self.course.rate)
                 && now.as_millis() / 100 % 2 == 1
                 && let Some(next) = self.frame_at(base + (1.0 - inside) * lasts + SLICE_FADE)
             {
@@ -332,23 +446,24 @@ impl GridMix {
 
     /// Adds the voices' sound for the frames from the grid time `now` on to `left` and `right`,
     /// which have the same length of at most `MIX_CHUNK`, with the clock at `pace` times real time.
-    /// `applied` holds the gain each voice ended the last chunk on, by index; it is updated.
+    /// `applied` holds what each voice left from the last chunk, by index; it is updated.
     fn mix(
         &self,
         now: Duration,
         pace: f64,
-        applied: &mut [(u64, f32)],
+        applied: &mut [Trace],
         left: &mut [f32],
         right: &mut [f32],
     ) {
         for (index, voice) in self.voices.iter().enumerate() {
-            let previous = applied.get_mut(index).map(|slot| {
-                let before = slot.1;
-                slot.1 = voice.gain;
-                before
-            });
-            let from = previous.unwrap_or(voice.gain);
-            voice.add(now, pace, (from, voice.gain), left, right);
+            let mut unseen = Trace {
+                gain: voice.gain,
+                ..Trace::default()
+            };
+            let trace = applied.get_mut(index).unwrap_or(&mut unseen);
+            let from = std::mem::replace(&mut trace.gain, voice.gain);
+            let gains = (from, voice.gain);
+            voice.add(now, pace, gains, &mut trace.grains, left, right);
         }
     }
 }
@@ -396,8 +511,8 @@ pub struct GridPlayer {
     drift: f64,
     /// How fast the clock runs against real time, to bring it back to the wall clock.
     pace: f64,
-    /// The key and last gain of each voice of `mix`, by index; voices past the end are not smoothed.
-    applied: [(u64, f32); MAX_SMOOTHED],
+    /// What each voice of `mix` left from the last chunk, by index; voices past the end are not smoothed.
+    applied: [Trace; MAX_SMOOTHED],
     /// Voices that were taken somewhere else by the last mix, fading out where they were.
     tails: [Option<Tail>; MAX_TAILS],
     /// Counts the chunks played, which tells the live sounds to move on.
@@ -409,8 +524,8 @@ pub struct GridPlayer {
 struct Tail {
     mix: Arc<GridMix>,
     index: usize,
-    /// Its gain when it was left.
-    gain: f32,
+    /// Its gain and its grains when it was left.
+    trace: Trace,
 }
 
 /// How many voices can fade out at once after a jump.
@@ -427,7 +542,7 @@ impl Default for GridPlayer {
             clock: None,
             drift: 0.0,
             pace: 1.0,
-            applied: [(0, 0.0); MAX_SMOOTHED],
+            applied: [Trace::default(); MAX_SMOOTHED],
             tails: std::array::from_fn(|_| None),
             chunks: 0,
         }
@@ -442,28 +557,36 @@ impl GridPlayer {
         if generation != self.seen
             && let Ok(slot) = shared.slot.try_lock()
         {
-            let mut applied = [(0, 0.0); MAX_SMOOTHED];
+            let mut applied = [Trace::default(); MAX_SMOOTHED];
             let before = &self.applied[..self.mix.voices.len().min(MAX_SMOOTHED)];
             for (index, voice) in slot.voices.iter().enumerate().take(MAX_SMOOTHED) {
-                let carried = before.iter().position(|(key, _)| *key == voice.key);
-                let mut gain = voice.gain;
+                let carried = before.iter().position(|trace| trace.key == voice.key);
+                let mut trace = Trace {
+                    key: voice.key,
+                    gain: voice.gain,
+                    grains: None,
+                };
                 if let Some(old) = carried {
-                    gain = before[old].1;
+                    let left = before[old];
+                    trace = left;
                     let jumped = self
                         .clock
                         .is_some_and(|now| self.mix.voices[old].jumps_to(voice, now));
+                    if jumped {
+                        trace.grains = None;
+                    }
                     // It fades out where it was and in where it is, instead of cutting.
                     if jumped && let Some(free) = self.tails.iter_mut().find(|tail| tail.is_none())
                     {
                         *free = Some(Tail {
                             mix: Arc::clone(&self.mix),
                             index: old,
-                            gain,
+                            trace: left,
                         });
-                        gain = 0.0;
+                        trace.gain = 0.0;
                     }
                 }
-                applied[index] = (voice.key, gain);
+                applied[index] = trace;
             }
             self.applied = applied;
             self.mix = Arc::clone(&slot);
@@ -533,10 +656,11 @@ impl GridPlayer {
     /// Adds the fading voices for this chunk, once: a tail is spent by it.
     fn add_tails(&mut self, now: Duration, pace: f64, left: &mut [f32], right: &mut [f32]) {
         for slot in &mut self.tails {
-            if let Some(tail) = slot.take()
+            if let Some(mut tail) = slot.take()
                 && let Some(voice) = tail.mix.voices.get(tail.index)
             {
-                voice.add(now, pace, (tail.gain, 0.0), left, right);
+                let gains = (tail.trace.gain, 0.0);
+                voice.add(now, pace, gains, &mut tail.trace.grains, left, right);
             }
         }
     }
@@ -585,6 +709,7 @@ mod tests {
             length: Duration::from_secs_f64(length),
             gain: 1.0,
             ramp: None,
+            keep_pitch: false,
             watch: 0,
         }
     }
@@ -677,6 +802,7 @@ mod tests {
             Duration::from_secs_f64(seconds(10)),
             1.0,
             (1.0, 1.0),
+            &mut None,
             &mut l,
             &mut r,
         );
@@ -693,7 +819,7 @@ mod tests {
             100,
         );
         let (mut l, mut r) = ([0.0f32; 4], [0.0f32; 4]);
-        paused.add(Duration::ZERO, 1.0, (1.0, 1.0), &mut l, &mut r);
+        paused.add(Duration::ZERO, 1.0, (1.0, 1.0), &mut None, &mut l, &mut r);
         assert_eq!(l, [0.0; 4]);
         assert_eq!(paused.frame_at(1.0), None);
     }
@@ -784,7 +910,7 @@ mod tests {
         v.gain = 0.5;
         let (mut l, mut r) = ([1.0f32; 4], [0.0f32; 4]);
         let now = Duration::from_secs_f64(seconds(2));
-        v.add(now, 1.0, (v.gain, v.gain), &mut l, &mut r);
+        v.add(now, 1.0, (v.gain, v.gain), &mut None, &mut l, &mut r);
         // Frames 2..6 of the sound, at half.
         for (i, (l, r)) in l.iter().zip(&r).enumerate() {
             let sound = (2 + i) as f32 * 100.0 * SCALE * 0.5;
@@ -808,11 +934,19 @@ mod tests {
             Duration::from_secs(2),
             1.0,
             (v.gain, v.gain),
+            &mut None,
             &mut l,
             &mut r,
         );
         assert_eq!(l, [0.0; 4]);
-        v.add(Duration::ZERO, 1.0, (v.gain, v.gain), &mut l, &mut r);
+        v.add(
+            Duration::ZERO,
+            1.0,
+            (v.gain, v.gain),
+            &mut None,
+            &mut l,
+            &mut r,
+        );
         assert_eq!(l[0], 0.0, "frame 0 is silent anyway");
         assert!(l[3] > 0.0);
     }
@@ -848,17 +982,17 @@ mod tests {
         };
         shared.set(mix(quiet.clone()));
         player.begin(&shared);
-        assert_eq!(player.applied[0], (7, 0.0));
+        assert_eq!((player.applied[0].key, player.applied[0].gain), (7, 0.0));
         let mut loud = quiet;
         loud.gain = 1.0;
         shared.set(mix(loud));
         player.begin(&shared);
-        assert_eq!(player.applied[0].1, 0.0, "carried over, not stepped");
+        assert_eq!(player.applied[0].gain, 0.0, "carried over, not stepped");
         let (mut l, mut r) = ([0.0f32; 64], [0.0f32; 64]);
         player.chunk(&mut l, &mut r);
         assert_eq!(l[0], 0.0);
         assert!(l[63] > l[10] && l[10] > 0.0, "rises across the buffer");
-        assert_eq!(player.applied[0].1, 1.0);
+        assert_eq!(player.applied[0].gain, 1.0);
     }
 
     #[test]
@@ -877,7 +1011,7 @@ mod tests {
         shared.set(mix(steady.clone()));
         player.begin(&shared);
         assert!(player.tails.iter().all(Option::is_none));
-        assert_eq!(player.applied[0].1, 1.0);
+        assert_eq!(player.applied[0].gain, 1.0);
         // A cue: the course is anchored somewhere else.
         let mut jumped = steady;
         let mut head = Playhead::launch(motion(Playback::Loop), Tick::default());
@@ -889,11 +1023,11 @@ mod tests {
             player.tails.iter().any(Option::is_some),
             "old place fades out"
         );
-        assert_eq!(player.applied[0].1, 0.0, "new place fades in");
+        assert_eq!(player.applied[0].gain, 0.0, "new place fades in");
         let (mut l, mut r) = ([0.0f32; 256], [0.0f32; 256]);
         player.chunk(&mut l, &mut r);
         assert!(player.tails.iter().all(Option::is_none), "one chunk");
-        assert_eq!(player.applied[0].1, 1.0);
+        assert_eq!(player.applied[0].gain, 1.0);
     }
 
     #[test]
@@ -961,17 +1095,32 @@ mod tests {
         let v = voice(48_000, Playback::Loop, 48_000);
         let pace = 1.0 + MAX_PACE;
         let (mut whole, mut r) = ([0.0f32; 128], [0.0f32; 128]);
-        v.add(Duration::ZERO, pace, (1.0, 1.0), &mut whole, &mut r);
+        v.add(
+            Duration::ZERO,
+            pace,
+            (1.0, 1.0),
+            &mut None,
+            &mut whole,
+            &mut r,
+        );
         let (mut first, mut second) = ([0.0f32; 64], [0.0f32; 64]);
         v.add(
             Duration::ZERO,
             pace,
             (1.0, 1.0),
+            &mut None,
             &mut first,
             &mut r[..64].to_vec(),
         );
         let next = Duration::from_secs_f64(64.0 * pace / f64::from(ENGINE_RATE));
-        v.add(next, pace, (1.0, 1.0), &mut second, &mut r[..64].to_vec());
+        v.add(
+            next,
+            pace,
+            (1.0, 1.0),
+            &mut None,
+            &mut second,
+            &mut r[..64].to_vec(),
+        );
         for (a, b) in whole.iter().zip(first.iter().chain(&second)) {
             assert!((a - b).abs() < 1e-5, "{a} {b}");
         }
@@ -996,7 +1145,7 @@ mod tests {
 
     fn rendered(voice: &GridVoice, from: Duration) -> Vec<f32> {
         let (mut left, mut right) = ([0.0f32; 256], [0.0f32; 256]);
-        voice.add(from, 1.0, (1.0, 1.0), &mut left, &mut right);
+        voice.add(from, 1.0, (1.0, 1.0), &mut None, &mut left, &mut right);
         left.to_vec()
     }
 
@@ -1036,5 +1185,149 @@ mod tests {
         assert!(silent.iter().all(|x| *x == 0.0));
         assert_eq!(sound.misses(), 1);
         assert_eq!(sound.take_wanted()[0].block, 1);
+    }
+
+    /// Two seconds of a tone of 440 Hz that keeps its pitch, moving as `motion` says.
+    fn tone(motion: Motion) -> GridVoice {
+        let frames = ENGINE_RATE * 2;
+        let samples = (0..frames)
+            .flat_map(|frame| {
+                let at = f64::from(frame) / f64::from(ENGINE_RATE);
+                [((at * 440.0 * std::f64::consts::TAU).sin() * 8_000.0) as i16; 2]
+            })
+            .collect();
+        GridVoice {
+            key: 1_234,
+            audio: Arc::new(Decoded {
+                samples,
+                source_rate: ENGINE_RATE,
+            })
+            .into(),
+            keep_pitch: true,
+            ..voice_of(1, motion, u64::from(frames))
+        }
+    }
+
+    /// The left side of `seconds` of `voice`, in chunks of `size` frames.
+    fn heard(voice: &GridVoice, seconds: f64, size: usize) -> Vec<f32> {
+        let mut grains = None;
+        let mut left = vec![0.0; (seconds * f64::from(ENGINE_RATE)) as usize];
+        for (at, chunk) in left.chunks_mut(size).enumerate() {
+            let now = Duration::from_secs_f64((at * size) as f64 / f64::from(ENGINE_RATE));
+            let mut right = vec![0.0; chunk.len()];
+            voice.add(now, 1.0, (1.0, 1.0), &mut grains, chunk, &mut right);
+        }
+        left
+    }
+
+    #[test]
+    fn a_voice_that_keeps_its_pitch_should_have_it_with_its_level_at_any_speed_and_direction() {
+        for (speed, direction) in [
+            (0.5, Direction::Forward),
+            (0.8, Direction::Forward),
+            (1.25, Direction::Forward),
+            (2.0, Direction::Forward),
+            (1.5, Direction::Reverse),
+        ] {
+            let motion = Motion {
+                speed,
+                direction,
+                ..motion(Playback::Loop)
+            };
+            // Longer than the clip lasts at most of the speeds: the loop is in it.
+            let sound = heard(&tone(motion), 3.0, MIX_CHUNK);
+            let rises = sound.windows(2).filter(|w| w[0] < 0.0 && w[1] >= 0.0);
+            let hertz = rises.count() as f64 / 3.0;
+            assert!((hertz - 440.0).abs() < 5.0, "{hertz} at {speed}");
+            let steepest = 440.0 * std::f32::consts::TAU / ENGINE_RATE as f32 * 8_000.0 * SCALE;
+            let step = sound.windows(2).map(|w| (w[1] - w[0]).abs());
+            let step = step.fold(0.0, f32::max);
+            assert!(step < steepest * 1.1, "a click at {speed}");
+            for part in sound.as_chunks::<4_800>().0 {
+                let power = part.iter().map(|s| s * s).sum::<f32>() / part.len() as f32;
+                let level = power.sqrt() / (8_000.0 * SCALE / 2f32.sqrt());
+                assert!((level - 1.0).abs() < 0.1, "{level} at {speed}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_voice_that_keeps_its_pitch_should_sound_as_recorded_at_its_own_speed() {
+        let kept = tone(motion(Playback::Once));
+        let plain = GridVoice {
+            keep_pitch: false,
+            ..kept.clone()
+        };
+        let (kept, plain) = (heard(&kept, 1.0, MIX_CHUNK), heard(&plain, 1.0, MIX_CHUNK));
+        for (at, (a, b)) in kept.iter().zip(&plain).enumerate() {
+            assert!((a - b).abs() < 2.0 * SCALE, "{a} {b} at {at}");
+        }
+    }
+
+    #[test]
+    fn grains_should_not_depend_on_the_size_of_the_chunks() {
+        let fast = tone(Motion {
+            speed: 1.3,
+            ..motion(Playback::Loop)
+        });
+        let (long, short) = (heard(&fast, 0.5, 256), heard(&fast, 0.5, 60));
+        for (a, b) in long.iter().zip(&short) {
+            assert!((a - b).abs() < 0.01, "{a} {b}");
+        }
+    }
+
+    #[test]
+    fn keeping_the_pitch_or_not_should_fade_from_one_sound_to_the_other() {
+        let shared = GridAudio::default();
+        let mut player = GridPlayer::default();
+        let kept = tone(motion(Playback::Loop));
+        let mix = |keep_pitch| GridMix {
+            origin: Instant::now(),
+            voices: vec![GridVoice {
+                keep_pitch,
+                ..kept.clone()
+            }],
+        };
+        let (mut l, mut r) = ([0.0f32; 256], [0.0f32; 256]);
+        shared.set(mix(true));
+        player.begin(&shared);
+        player.chunk(&mut l, &mut r);
+        assert!(player.applied[0].grains.is_some());
+        // The same voice again goes on with its grains.
+        shared.set(mix(true));
+        player.begin(&shared);
+        assert!(player.applied[0].grains.is_some());
+        shared.set(mix(false));
+        player.begin(&shared);
+        assert!(player.applied[0].grains.is_none());
+        assert!(player.tails.iter().any(Option::is_some));
+    }
+
+    /// `cargo test --release -p xhape-engine grains_cost -- --ignored --nocapture`
+    #[test]
+    #[ignore = "a measure, not a check"]
+    fn grains_cost() {
+        for direction in [Direction::Forward, Direction::Random] {
+            let voice = tone(Motion {
+                speed: 1.3,
+                direction,
+                ..motion(Playback::Loop)
+            });
+            let mut grains = None;
+            let (mut l, mut r) = ([0.0f32; 256], [0.0f32; 256]);
+            let (mut total, mut worst) = (Duration::ZERO, Duration::ZERO);
+            for chunk in 0..5_000u64 {
+                let now = Duration::from_secs_f64(seconds(chunk * 256));
+                let begun = Instant::now();
+                voice.add(now, 1.0, (1.0, 1.0), &mut grains, &mut l, &mut r);
+                let took = begun.elapsed();
+                total += took;
+                worst = worst.max(took);
+            }
+            println!(
+                "{direction:?}: {:?} a chunk, {worst:?} the worst",
+                total / 5_000
+            );
+        }
     }
 }

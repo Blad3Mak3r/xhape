@@ -331,6 +331,23 @@ fn a_video_clip_should_set_and_detect_its_source_bpm() {
             ..
         })
     ));
+    // Only a file with sound that is heard has a pitch to keep.
+    let heard = State {
+        heard: true,
+        ..State::default()
+    };
+    let keeps = |rows: &[Row]| rows.iter().any(|row| row.id.ends_with("/keepPitch"));
+    assert!(!keeps(&rows));
+    let rows = of(&project, &heard, &focus);
+    let on = find(&rows, "/keepPitch").flag(true).unwrap();
+    put(&mut project, on);
+    assert!(project.vj.layers[0].clips[0].keep_pitch);
+    let silenced = VjOp::ClipAudioRemoved {
+        clip: clip.clone(),
+        removed: true,
+    };
+    put(&mut project, silenced);
+    assert!(!keeps(&of(&project, &heard, &focus)));
     // A generator has no sound to listen to.
     let (project, _, clip) = strobe();
     let focus = Focus {

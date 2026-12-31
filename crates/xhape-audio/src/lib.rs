@@ -9,7 +9,7 @@ mod decode;
 mod error;
 mod loudness;
 mod peaks;
-mod stretch;
+pub mod stretch;
 mod tempo;
 
 pub use cache::{AudioCache, SharedAudio};

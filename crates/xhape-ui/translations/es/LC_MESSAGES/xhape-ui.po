@@ -8939,6 +8939,14 @@ msgctxt "vj.transport.speedOff"
 msgid "The speed does not count while a pass lasts a number of beats"
 msgstr "La velocidad no cuenta mientras una pasada dura un número de tiempos"
 
+msgctxt "vj.transport.keepPitch"
+msgid "Keep pitch"
+msgstr "Mantener el tono"
+
+msgctxt "vj.transport.keepPitchHint"
+msgid "The sound keeps its pitch when the speed or the tempo changes. Off, it goes higher or lower with them."
+msgstr "El sonido mantiene su tono (pitch) al cambiar la velocidad o el tempo. Desactivado, se vuelve más agudo o más grave con ellos."
+
 msgctxt "vj.transport.speedReset"
 msgid "Back to normal speed"
 msgstr "Volver a la velocidad normal"
