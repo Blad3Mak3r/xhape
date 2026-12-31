@@ -1,7 +1,7 @@
 //! Pictures that stay in the GPU texture they were decoded into, or that another program shares (see
 //! [`xhape_core::SharedPicture`]). A screen on the same Windows adapter, drawing through DX12, opens
 //! the texture and reads it, planes in the YUV pass and colours in a copy pass, with no copy to
-//! memory; any other screen reads the picture's copy. It draws into a [`SharedTarget`] the same way.
+//! memory; on Linux a screen on Vulkan opens DMA-BUFs (see `dmabuf.rs`); any other screen reads the picture's copy. It draws into a [`SharedTarget`] the same way.
 //!
 //! The wgpu texture is made again for every picture: its owner leaves the texture in the COMMON
 //! state, so each use is a first one, wgpu's barrier goes from COMMON (`TextureUses::UNINITIALIZED`)
@@ -47,6 +47,9 @@ pub(crate) struct Shared {
     copiers: Vec<(wgpu::TextureFormat, wgpu::util::TextureBlitter)>,
     #[cfg(windows)]
     opened: std::collections::HashMap<u64, Opened>,
+    /// The luma and the chroma of the surfaces opened, with the draw that last read them.
+    #[cfg(target_os = "linux")]
+    opened: std::collections::HashMap<u64, ([wgpu::Texture; 2], u64)>,
 }
 
 #[cfg(windows)]
@@ -81,6 +84,9 @@ pub(crate) fn backend() -> Option<wgpu::Backends> {
 
 /// The features a screen asks of the adapter to open pictures, where it has them.
 pub(crate) fn features(adapter: &wgpu::Adapter) -> wgpu::Features {
+    if xhape_core::dmabuf_decode_requested() {
+        return adapter.features() & wgpu::Features::VULKAN_EXTERNAL_MEMORY_DMA_BUF;
+    }
     if cfg!(windows) && xhape_core::d3d12_decode_requested() {
         adapter.features()
             & (wgpu::Features::TEXTURE_FORMAT_NV12 | wgpu::Features::TEXTURE_FORMAT_P010)
@@ -104,6 +110,9 @@ impl Shared {
         #[cfg(windows)]
         self.opened
             .retain(|_, opened| opened.used + 2 * KEEP_FRAMES >= frame);
+        #[cfg(target_os = "linux")]
+        self.opened
+            .retain(|_, (_, used)| *used + 2 * KEEP_FRAMES >= frame);
     }
 
     /// The pictures opened and the ones not opened since the last call.
@@ -298,8 +307,50 @@ impl Shared {
         Ok(resource)
     }
 
-    /// Only Windows opens pictures.
-    #[cfg(not(windows))]
+    /// The planes of `picture`, each opened once for as long as the surface is used.
+    #[cfg(target_os = "linux")]
+    fn try_import(
+        &mut self,
+        device: &wgpu::Device,
+        picture: &Arc<dyn SharedPicture>,
+    ) -> Result<Imported, ImportRefusal> {
+        use wgpu::TextureFormat;
+
+        let xhape_core::SharedFormat::Yuv(format) = picture.format() else {
+            return Err(ImportRefusal::MissingFormat);
+        };
+        let formats = if format.wide {
+            [TextureFormat::R16Unorm, TextureFormat::Rg16Unorm]
+        } else {
+            [TextureFormat::R8Unorm, TextureFormat::Rg8Unorm]
+        };
+        let wide = wgpu::Features::TEXTURE_FORMAT_16BIT_NORM;
+        if format.wide && !device.features().contains(wide) {
+            return Err(ImportRefusal::MissingFormat);
+        }
+        let ([luma, chroma], used) = match self.opened.entry(picture.key()) {
+            std::collections::hash_map::Entry::Occupied(opened) => opened.into_mut(),
+            std::collections::hash_map::Entry::Vacant(place) => {
+                let planes = picture.dma_planes().ok_or(ImportRefusal::NoDmaBuf)?;
+                let (width, height, _) = picture.texture_size();
+                let half = (width.div_ceil(2), height.div_ceil(2));
+                let open =
+                    |at: usize, size| crate::dmabuf::open(device, &planes[at], formats[at], size);
+                place.insert(([open(0, (width, height))?, open(1, half)?], self.frame))
+            }
+        };
+        *used = self.frame;
+        let imported = Imported::Planes {
+            luma: luma.create_view(&Default::default()),
+            chroma: chroma.create_view(&Default::default()),
+            format,
+        };
+        self.held.push_back((self.frame, Arc::clone(picture)));
+        Ok(imported)
+    }
+
+    /// Only Windows and Linux open pictures.
+    #[cfg(not(any(windows, target_os = "linux")))]
     fn try_import(
         &mut self,
         _device: &wgpu::Device,
@@ -330,6 +381,14 @@ pub(crate) fn adapter_luid(device: &wgpu::Device) -> Option<u64> {
 #[cfg(not(windows))]
 pub(crate) fn adapter_luid(_device: &wgpu::Device) -> Option<u64> {
     None
+}
+
+/// The adapter of `device` as [`xhape_core::set_screens_adapter`] takes it, when it opens pictures.
+pub(crate) fn opening_adapter(device: &wgpu::Device) -> Option<u64> {
+    #[cfg(target_os = "linux")]
+    return crate::dmabuf::render_node(device);
+    #[cfg(not(target_os = "linux"))]
+    adapter_luid(device)
 }
 
 /// The raw device, cloned out so that wgpu's lock is not held while it is used.

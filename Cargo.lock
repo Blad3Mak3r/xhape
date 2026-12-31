@@ -8878,6 +8878,8 @@ dependencies = [
 name = "xhape-render"
 version = "0.15.1"
 dependencies = [
+ "ash",
+ "libc",
  "naga",
  "pollster",
  "serde_json",

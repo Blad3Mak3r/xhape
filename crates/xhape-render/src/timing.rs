@@ -12,6 +12,12 @@ use std::time::Duration;
 pub enum ImportRefusal {
     /// The screen is not on DX12.
     NotDx12,
+    /// The screen is not on Vulkan, or its driver does not open DMA-BUFs.
+    NoDmaBuf,
+    /// The driver does not read the layout of the DMA-BUF.
+    OtherLayout,
+    /// The driver refused the DMA-BUF.
+    DmaBufRefused,
     /// The screen's adapter is not the texture's.
     OtherAdapter,
     /// The adapter lacks the texture format (NV12, or P010 with 16-bit normalised textures).
@@ -24,6 +30,9 @@ impl std::fmt::Display for ImportRefusal {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Self::NotDx12 => f.write_str("the screen is not on DX12"),
+            Self::NoDmaBuf => f.write_str("the screen's driver does not open DMA-BUFs"),
+            Self::OtherLayout => f.write_str("the screen's GPU does not read the decoder's layout"),
+            Self::DmaBufRefused => f.write_str("the screen's driver refused the DMA-BUF"),
             Self::OtherAdapter => {
                 f.write_str("the screen's adapter is not the texture's (LUID mismatch)")
             }

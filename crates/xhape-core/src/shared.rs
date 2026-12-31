@@ -14,6 +14,18 @@ pub enum SharedFormat {
     Bgra,
 }
 
+/// A plane of a picture in a DMA-BUF (Linux), which a screen opens as a texture of its own.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct DmaPlane {
+    /// The file descriptor of its memory, owned by the picture.
+    pub fd: i32,
+    /// How the GPU lays the pixels out, as `drm_fourcc.h` numbers it.
+    pub modifier: u64,
+    /// Where it starts and how far apart its rows are, in bytes.
+    pub offset: u64,
+    pub pitch: u64,
+}
+
 /// A texture another device draws into, opened through its operating system handle: what a
 /// [`SharedPicture`] is to read, this is to write.
 #[derive(Clone)]
@@ -32,13 +44,13 @@ pub struct SharedTarget {
 /// the same adapter opens through an operating system handle. The picture keeps the texture from being reused
 /// while it lives; a screen that cannot open it reads [`SharedPicture::planes`] instead.
 pub trait SharedPicture: std::fmt::Debug + Send + Sync {
-    /// The operating system handle of the texture (a Windows NT handle), owned by the picture.
+    /// The operating system handle of the texture (a Windows NT handle, or a file descriptor), owned by the picture.
     fn handle(&self) -> isize;
 
     /// Tells textures apart, so a screen opens each one once: the same for every picture of one texture.
     fn key(&self) -> u64;
 
-    /// The adapter the texture is on (a Windows LUID, high part first).
+    /// The adapter the texture is on (a Windows LUID, high part first); 0 on Linux, where it is not told.
     fn adapter_luid(&self) -> u64;
 
     /// The whole texture: its width and height, which can exceed the picture's (decoders align
@@ -50,6 +62,11 @@ pub trait SharedPicture: std::fmt::Debug + Send + Sync {
 
     /// How the planes are laid out and read.
     fn format(&self) -> SharedFormat;
+
+    /// The luma and the chroma, when they are in DMA-BUFs.
+    fn dma_planes(&self) -> Option<[DmaPlane; 2]> {
+        None
+    }
 
     /// The picture copied to memory, made on the first call, for what cannot open the texture: its
     /// planes (see [`crate::yuv420_len`]) or packed RGBA. `None` when the copy fails.
@@ -85,7 +102,8 @@ impl Eq for dyn SharedPicture {}
 /// The adapter the screens draw on; 0 until one that opens textures of others is made.
 static SCREENS_ADAPTER: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 
-/// Tells what makes [`SharedPicture`]s that a screen draws on the adapter `luid` (a Windows LUID).
+/// Tells what makes [`SharedPicture`]s that a screen draws on the adapter `luid` (a Windows LUID, or the
+/// major and the minor number of a Linux render node, major first).
 pub fn set_screens_adapter(luid: u64) {
     SCREENS_ADAPTER.store(luid, std::sync::atomic::Ordering::Relaxed);
 }
@@ -94,6 +112,16 @@ pub fn set_screens_adapter(luid: u64) {
 pub fn screens_adapter() -> Option<u64> {
     let luid = SCREENS_ADAPTER.load(std::sync::atomic::Ordering::Relaxed);
     (luid != 0).then_some(luid)
+}
+
+/// Whether the pictures of a VA-API decoder stay in the GPU as DMA-BUFs instead of being copied to memory (Linux
+/// only), read once. Off unless `XHAPE_DMABUF_DECODE=1`, until it is measured on more GPUs. The decoder and the
+/// screens both follow it.
+pub fn dmabuf_decode_requested() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| {
+        cfg!(target_os = "linux") && std::env::var("XHAPE_DMABUF_DECODE").as_deref() == Ok("1")
+    })
 }
 
 static D3D12_PREFERENCE: std::sync::OnceLock<bool> = std::sync::OnceLock::new();

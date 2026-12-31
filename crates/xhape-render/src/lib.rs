@@ -12,6 +12,8 @@ mod clear;
 mod compose;
 mod composite;
 mod compositor;
+#[cfg(target_os = "linux")]
+mod dmabuf;
 pub mod effects;
 pub mod mapped;
 pub mod palette;
@@ -488,8 +490,8 @@ fn request_device(
         memory_hints,
         ..Default::default()
     }))?;
-    if let Some(luid) = shared::adapter_luid(&device) {
-        xhape_core::set_screens_adapter(luid);
+    if let Some(adapter) = shared::opening_adapter(&device) {
+        xhape_core::set_screens_adapter(adapter);
     }
     let lost = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
     let flag = std::sync::Arc::clone(&lost);
