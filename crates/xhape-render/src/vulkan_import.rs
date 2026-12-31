@@ -73,19 +73,24 @@ pub(crate) fn adapter_luid(device: &wgpu::Device) -> Option<u64> {
     (ids.device_luid_valid == vk::TRUE).then(|| u64::from_le_bytes(ids.device_luid))
 }
 
-/// The texture with one plane of `handle`, of Direct3D 12, as one of `format` and `size`, to read. Its owner writes a
-/// picture into it only while no screen holds it and waits for the GPU, so the device reads it with no other wait.
+/// The Direct3D texture of `handle`, with one plane, as one of `format` and `size` for `usage`: to read or to draw
+/// into. Its owner writes a picture into it, or reads the one drawn, only while no screen holds it and waits for the
+/// GPU, so the device uses it with no other wait. The planes are of Direct3D 12, from the decoder, and the colours of
+/// Direct3D 11, from Spout.
 pub(crate) fn open(
     device: &wgpu::Device,
     handle: isize,
     format: wgpu::TextureFormat,
     size: (u32, u32),
+    usage: wgpu::TextureUsages,
 ) -> Result<wgpu::Texture, ImportRefusal> {
-    let raw = match format {
-        wgpu::TextureFormat::R8Unorm => vk::Format::R8_UNORM,
-        wgpu::TextureFormat::Rg8Unorm => vk::Format::R8G8_UNORM,
-        wgpu::TextureFormat::R16Unorm => vk::Format::R16_UNORM,
-        wgpu::TextureFormat::Rg16Unorm => vk::Format::R16G16_UNORM,
+    let (raw, kind) = match format {
+        wgpu::TextureFormat::R8Unorm => (vk::Format::R8_UNORM, Kind::D3D12_RESOURCE),
+        wgpu::TextureFormat::Rg8Unorm => (vk::Format::R8G8_UNORM, Kind::D3D12_RESOURCE),
+        wgpu::TextureFormat::R16Unorm => (vk::Format::R16_UNORM, Kind::D3D12_RESOURCE),
+        wgpu::TextureFormat::Rg16Unorm => (vk::Format::R16G16_UNORM, Kind::D3D12_RESOURCE),
+        wgpu::TextureFormat::Rgba8UnormSrgb => (vk::Format::R8G8B8A8_SRGB, Kind::D3D11_TEXTURE),
+        wgpu::TextureFormat::Bgra8UnormSrgb => (vk::Format::B8G8R8A8_SRGB, Kind::D3D11_TEXTURE),
         // One of Direct3D with more planes may be declared and still be read from the wrong place.
         _ => return Err(ImportRefusal::MissingFormat),
     };
@@ -94,25 +99,30 @@ pub(crate) fn open(
         format: raw.as_raw(),
         size,
         flags: 0,
-        usage: vk::ImageUsageFlags::SAMPLED.as_raw(),
+        usage: if usage == wgpu::TextureUsages::RENDER_ATTACHMENT {
+            vk::ImageUsageFlags::COLOR_ATTACHMENT.as_raw()
+        } else {
+            vk::ImageUsageFlags::SAMPLED.as_raw()
+        },
         tiling: vk::ImageTiling::OPTIMAL.as_raw(),
         families: Vec::new(),
         next: 0,
     };
     // SAFETY: the picture keeps the handle open, which is of a single mip, single sample texture as described, on this
     // adapter, and nothing follows in the description.
-    unsafe { take(device, handle, &image, format, Kind::D3D12_RESOURCE) }
+    unsafe { take(device, (handle, kind), &image, format, usage) }
 }
 
 /// The handles that images are opened from.
 type Kind = vk::ExternalMemoryHandleTypeFlags;
 
-/// `texture` as wgpu's, to read.
+/// `texture` as wgpu's, for the usage and in the state given.
 fn wrap(
     device: &wgpu::Device,
     texture: wgpu::hal::vulkan::Texture,
     format: wgpu::TextureFormat,
     size: wgpu::Extent3d,
+    (usage, state): (wgpu::TextureUsages, wgpu::TextureUses),
 ) -> wgpu::Texture {
     let descriptor = wgpu::TextureDescriptor {
         label: Some("shared"),
@@ -121,15 +131,13 @@ fn wrap(
         sample_count: 1,
         dimension: wgpu::TextureDimension::D2,
         format,
-        usage: wgpu::TextureUsages::TEXTURE_BINDING,
+        usage,
         view_formats: &[],
     };
     // SAFETY: made on this device with a matching descriptor.
-    // shortcut: the image is said to be readable already, as a barrier from UNDEFINED may lose the picture. A
+    // shortcut: an image to read is said to be readable already, as a barrier from UNDEFINED may lose the picture. A
     // migration should take it from VK_QUEUE_FAMILY_EXTERNAL with a barrier of its own, which wgpu does not offer.
-    unsafe {
-        device.create_texture_from_hal::<Vulkan>(texture, &descriptor, wgpu::TextureUses::RESOURCE)
-    }
+    unsafe { device.create_texture_from_hal::<Vulkan>(texture, &descriptor, state) }
 }
 
 /// The image that FFmpeg's device decoded a picture into, from the `handle` of its memory: one made just like it on
@@ -150,7 +158,15 @@ pub(crate) fn open_image(
         return Err(ImportRefusal::MissingFormat);
     }
     // SAFETY: the picture keeps the handle open and what its description points to.
-    unsafe { take(device, handle, image, format, Kind::OPAQUE_WIN32) }
+    unsafe {
+        take(
+            device,
+            (handle, Kind::OPAQUE_WIN32),
+            image,
+            format,
+            wgpu::TextureUsages::TEXTURE_BINDING,
+        )
+    }
 }
 
 /// An image like `image`, with the memory of `handle`, as a texture of `format`.
@@ -159,15 +175,24 @@ pub(crate) fn open_image(
 /// The handle is of the memory of `image`, on this adapter, and `image.next` is valid.
 unsafe fn take(
     device: &wgpu::Device,
-    handle: isize,
+    (handle, kind): (isize, Kind),
     image: &xhape_core::VulkanImage,
     format: wgpu::TextureFormat,
-    kind: Kind,
+    usage: wgpu::TextureUsages,
 ) -> Result<wgpu::Texture, ImportRefusal> {
     let size = wgpu::Extent3d {
         width: image.size.0,
         height: image.size.1,
         depth_or_array_layers: 1,
+    };
+    // What is drawn into is drawn whole, so what it had may be lost.
+    let (uses, state) = if usage == wgpu::TextureUsages::RENDER_ATTACHMENT {
+        (
+            wgpu::TextureUses::COLOR_TARGET,
+            wgpu::TextureUses::UNINITIALIZED,
+        )
+    } else {
+        (wgpu::TextureUses::RESOURCE, wgpu::TextureUses::RESOURCE)
     };
     let hal = {
         // SAFETY: the guard is dropped at the end of the block and the device only used to make the texture.
@@ -182,7 +207,7 @@ unsafe fn take(
             sample_count: 1,
             dimension: wgpu::TextureDimension::D2,
             format,
-            usage: wgpu::TextureUses::RESOURCE,
+            usage: uses,
             memory_flags: wgpu::hal::MemoryFlags::empty(),
             view_formats: vec![],
         };
@@ -196,7 +221,7 @@ unsafe fn take(
             )
         }
     };
-    Ok(wrap(device, hal, format, size))
+    Ok(wrap(device, hal, format, size, (usage, state)))
 }
 
 /// The external handles to make an image for, as the driver says without the video profiles, which is how FFmpeg asks;
@@ -315,7 +340,7 @@ unsafe fn allocate(
         let mut needs = needs.memory_requirements;
         let mut dedicated = dedicated.prefers_dedicated_allocation == vk::TRUE
             || dedicated.requires_dedicated_allocation == vk::TRUE;
-        if kind == Kind::D3D12_RESOURCE {
+        if kind != Kind::OPAQUE_WIN32 {
             // A resource is a whole one, and the driver says in which memory it is.
             dedicated = true;
             let mut lies = vk::MemoryWin32HandlePropertiesKHR::default();
