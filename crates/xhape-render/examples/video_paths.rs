@@ -9,7 +9,7 @@
 //! - `vulkan-memory`: D3D11VA copied to memory and back, which is Vulkan as Xhape has it.
 //!
 //! `--child <way> <clip> <seconds> [layers]`, with the environment of [`WAYS`], measures one alone and with the clip in
-//! that many layers at once.
+//! that many layers at once. `--decode <clip> <seconds> <files>` only decodes, as fast as it goes.
 //!
 //! Before the clock starts, each way draws some pictures offscreen from the shared texture and from their copy in
 //! memory, and compares them: a texture that opens but reads as rubbish is no result. The table is printed and written
@@ -66,6 +66,11 @@ fn main() -> ExitCode {
             let seconds = seconds.parse().unwrap_or(30);
             measure(way, Path::new(clip), seconds, layers.unwrap_or(1))
         }
+        [decode, clip, seconds, files] if decode == "--decode" => decode_speed(
+            Path::new(clip),
+            Duration::from_secs(seconds.parse().unwrap_or(10)),
+            files.parse().unwrap_or(1),
+        ),
         [clip, rest @ ..] if !clip.starts_with('-') => {
             let number = |at: usize, otherwise| {
                 rest.get(at)
@@ -244,6 +249,36 @@ impl ApplicationHandler for App {
             Instant::now() + Duration::from_millis(100),
         ));
     }
+}
+
+/// Decodes `clip` from start to end over and over in as many `files` at once, as fast as they go and with nothing on
+/// screen, and says how many pictures a second come out ready to draw, all together.
+fn decode_speed(clip: &Path, time: Duration, files: usize) -> Result<(), Failure> {
+    let decode = || -> Result<(u64, xhape_video::Decoding), Failure> {
+        let mut file = VideoFile::open_accelerated(clip)?;
+        let frames = file.info().frames;
+        let (began, mut pictures) = (Instant::now(), 0);
+        while began.elapsed() < time {
+            file.frame(pictures % frames)?;
+            pictures += 1;
+        }
+        Ok((pictures, file.decoding()))
+    };
+    let done = std::thread::scope(|scope| {
+        let threads: Vec<_> = (0..files.max(1)).map(|_| scope.spawn(decode)).collect();
+        threads
+            .into_iter()
+            .map(|thread| thread.join().map_err(|_| "a decoding thread panicked")?)
+            .collect::<Result<Vec<_>, Failure>>()
+    })?;
+    let pictures: u64 = done.iter().map(|(pictures, _)| pictures).sum();
+    println!(
+        "DECODE| {} | {files} at once | {:.0} pictures/s",
+        done.first()
+            .map_or(String::new(), |(_, decoding)| format!("{decoding:?}")),
+        pictures as f64 / time.as_secs_f64(),
+    );
+    Ok(())
 }
 
 /// `pixels` over the whole of a composition of its size.
