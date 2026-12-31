@@ -71,7 +71,7 @@ fn with_wgpu(name: &str, sdk: Option<(u32, &str)>, warp: bool) {
     desc.backend_options.dx12.agility_sdk = sdk.map(|(v, p)| wgpu_types::Dx12AgilitySDK {
         sdk_version: v, sdk_path: p.into(), on_load_failure: wgpu_types::Dx12AgilitySDKLoadFailure::Error,
     });
-    let instance = match std::panic::catch_unwind(|| wgpu::Instance::new(desc)) { Ok(i) => i, Err(_) => return println!("== {name}: no instance") };
+    let instance = wgpu::Instance::new(desc);
     let make = || -> Result<ID3D12Device> {
         let options = wgpu::RequestAdapterOptions { force_fallback_adapter: warp, ..Default::default() };
         let fail = |e: String| { println!("  {e}"); windows::core::Error::from_hresult(E_FAIL) };
