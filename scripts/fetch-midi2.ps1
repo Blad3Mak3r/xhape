@@ -5,9 +5,9 @@
 #   pwsh scripts/fetch-midi2.ps1
 $ErrorActionPreference = 'Stop'
 
-$tag = 'inbox-preview-11'
-$asset = 'Windows.Devices.Midi2.0.99.92-preview.11.nupkg'
-$sha256 = '13afc6e6da2adac309ab8c174352f46f1c0ebe2d79e65475bd6274defb73df74'
+$tag = 'inbox-preview-15'
+$asset = 'Windows.Devices.Midi2.0.99.107-preview.15.nupkg'
+$sha256 = '267a321f3d07ab4c6702684c674cf001f4198a91cc73d5d061dd03f160ff5c3f'
 $target = [System.IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..\midi2'))
 $arch = if ([System.Runtime.InteropServices.RuntimeInformation]::OSArchitecture -eq 'Arm64') { 'win-arm64' } else { 'win-x64' }
 
