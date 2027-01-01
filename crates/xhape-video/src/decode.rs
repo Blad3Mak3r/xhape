@@ -891,6 +891,7 @@ impl VideoFile {
             rgba: Arc::default(),
             texture: None,
             shared: Some(shared),
+            strokes: None,
             alpha: false,
         })
     }
