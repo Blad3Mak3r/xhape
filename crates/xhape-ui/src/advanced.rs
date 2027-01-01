@@ -583,21 +583,14 @@ impl<E: Host> AdvancedOutput<E> {
                     .iter()
                     .map(|b| {
                         let corners = b.rect.turned_corners(b.rotation, aspect);
+                        let plain = b.rotation == 0.0 && !b.shaped;
                         AoBlock {
-                            x: if b.rotation == 0.0 {
-                                b.rect.x
-                            } else {
-                                corners[0].x
-                            },
-                            y: if b.rotation == 0.0 {
-                                b.rect.y
-                            } else {
-                                corners[0].y
-                            },
+                            x: if plain { b.rect.x } else { corners[0].x },
+                            y: if plain { b.rect.y } else { corners[0].y },
                             w: b.rect.width,
                             h: b.rect.height,
-                            rotation: b.rotation,
-                            commands: path(&corners, true, aspect).into(),
+                            plain,
+                            commands: path(&b.outline, true, aspect).into(),
                             name: b.name.as_str().into(),
                             selected: b.selected,
                             hidden: b.hidden,
@@ -641,6 +634,7 @@ impl<E: Host> AdvancedOutput<E> {
                         },
                         selected: g.selected,
                         first: g.first,
+                        curved: g.curved,
                     })
                     .collect::<Vec<_>>(),
             );

@@ -258,6 +258,7 @@ fn an_outlying_canvas_does_not_paint_or_take_presses_in_the_sidebars() {
         y: 0.04,
         w: 0.84,
         h: 0.8,
+        plain: true,
         selected: true,
         ..AoBlock::default()
     }])));

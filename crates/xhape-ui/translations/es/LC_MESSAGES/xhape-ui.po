@@ -1935,6 +1935,46 @@ msgctxt "setup.video.maskNote"
 msgid "A mask blacks out its shape on this screen, over every slice; inverted, it blacks out everything but its shape. Add point puts one after the selected point."
 msgstr "Una máscara tapa en negro su forma en esta salida, por encima de todos los slices; invertida, tapa todo menos su forma. Añadir punto pone uno tras el punto seleccionado."
 
+msgctxt "setup.video.sliceShape"
+msgid "Shape"
+msgstr "Forma"
+
+msgctxt "setup.video.sliceShapeHint"
+msgid "Cuts the slice as this shape, in the middle of the part it has now. Then drag its points on the picture and on the screen."
+msgstr "Corta el slice con esta forma, en el centro de la parte que tiene ahora. Después arrastra sus puntos en la imagen y en la pantalla."
+
+msgctxt "setup.video.curvedLines"
+msgid "Curved lines"
+msgstr "Líneas curvas"
+
+msgctxt "setup.video.curvedPoints"
+msgid "Curved point"
+msgstr "Punto curvo"
+
+msgctxt "setup.video.curvedHint"
+msgid "Joins the points with a curve instead of straight lines. With points selected it changes only those, and the others stay corners."
+msgstr "Une los puntos con una curva en vez de líneas rectas. Con puntos seleccionados cambia solo esos, y los demás siguen siendo esquinas."
+
+msgctxt "setup.video.sliceShapeNote"
+msgid "Add point puts one after the selected point. Dragged in Input selection, a point changes what is cut; in Output transformation, where it lands. Outline and Chaser follow the shape."
+msgstr "Añadir punto pone uno después del seleccionado. Si lo arrastras en Selección de entrada, el punto cambia lo que se corta; en Transformación de salida, dónde cae. Contorno y Chaser siguen la forma."
+
+msgctxt "setup.video.pointValues"
+msgid "Points on the screen, in pixels"
+msgstr "Puntos en la pantalla, en píxeles"
+
+msgctxt "setup.video.pointValuesNote"
+msgid "Select a point to type its place."
+msgstr "Selecciona un punto para escribir su posición."
+
+msgctxt "setup.video.pointName"
+msgid "Point {0}"
+msgstr "Punto {0}"
+
+msgctxt "setup.video.shape.free"
+msgid "Free form"
+msgstr "Forma libre"
+
 msgctxt "setup.video.mesh"
 msgid "Mesh"
 msgstr "Malla"
@@ -12698,6 +12738,10 @@ msgstr "Llenar la pantalla"
 msgctxt "setup.video.shape.rectangle"
 msgid "Rectangle"
 msgstr "Rectángulo"
+
+msgctxt "setup.video.shape.square"
+msgid "Square"
+msgstr "Cuadrado"
 
 msgctxt "setup.video.shape.circle"
 msgid "Circle"

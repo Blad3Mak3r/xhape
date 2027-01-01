@@ -47,7 +47,11 @@ impl Gesture {
             .iter()
             .map(|surface| {
                 if stage == Stage::Input {
-                    return json!({ "kind": "sliceInput", "id": surface.id });
+                    return json!({
+                        "kind": "sliceInput",
+                        "id": surface.id,
+                        "points": (!selection.points.is_empty()).then_some(&selection.points),
+                    });
                 }
                 let kind = match surface.kind {
                     Kind::Slice => "sliceOutput",
@@ -146,6 +150,10 @@ enum Edit {
         #[serde(default)]
         rotation: f32,
     },
+    SliceInputPoints {
+        id: String,
+        points: Vec<Point>,
+    },
     SliceOutput {
         id: String,
         points: Vec<Point>,
@@ -173,15 +181,19 @@ pub struct Segment {
 #[derive(Debug, Clone, Default, PartialEq, Deserialize)]
 pub struct Draft {
     edits: Vec<Edit>,
+    /// How many times as wide as it is high the picture is.
+    #[serde(skip)]
+    aspect: f32,
     pub guides: Vec<Guide>,
     pub segments: Vec<Segment>,
 }
 
 impl Draft {
     /// Asks the backend where `transform` puts the shapes of `screen`.
-    pub fn of(screen: &VideoScreen, transform: &MappingTransform) -> Option<Self> {
+    pub fn of(screen: &VideoScreen, transform: &MappingTransform, aspect: f32) -> Option<Self> {
         let preview = preview_mapping_transform(screen, transform).ok()?;
-        serde_json::from_value(serde_json::to_value(preview).ok()?).ok()
+        let draft: Self = serde_json::from_value(serde_json::to_value(preview).ok()?).ok()?;
+        Some(Self { aspect, ..draft })
     }
 
     /// `screen` with the shapes where the drag has them.
@@ -197,6 +209,11 @@ impl Draft {
                     if let Some(slice) = screen.slices.iter_mut().find(|s| s.id == *id) {
                         slice.input = *input;
                         slice.rotation = *rotation;
+                    }
+                }
+                Edit::SliceInputPoints { id, points } => {
+                    if let Some(slice) = screen.slices.iter_mut().find(|s| s.id == *id) {
+                        let _ = slice.set_input_points(points, self.aspect);
                     }
                 }
                 Edit::SliceOutput { id, points } => {

@@ -1,13 +1,14 @@
 //! The slices of a screen as an SVG, to draw them in a vector editor and bring them back: each
 //! slice is a polygon in the group `output` (where its corners go on the screen) and a rectangle in
-//! the group `input` (the part of the composition it cuts), both named after the slice. Pixels are
+//! the group `input` (the part of the composition it cuts), both named after the slice. A slice with a free-form shape
+//! is its outline in both, point for point. Pixels are
 //! those of the composition, so the drawing keeps the shape of the picture.
 
 use std::path::Path;
 
 use xhape_project::mapping::{
-    self, FULL_CORNERS, MAX_SLICES, Point, Rect, Slice, SliceSource, SoftEdge, TestCard,
-    VideoScreen,
+    self, FULL_CORNERS, MAX_MASK_POINTS, MAX_SLICES, Point, Rect, ShapePoint, Slice, SliceShape,
+    SliceSource, SoftEdge, TestCard, VideoScreen,
 };
 use xhape_project::{Project, ProjectError, ProjectState, Result};
 use xhape_svg::{Outline, OutlineOut};
@@ -47,7 +48,16 @@ pub fn slices_to_svg(screen: &VideoScreen, size: (u32, u32)) -> String {
         .zip(&names)
         .map(|(slice, name)| OutlineOut {
             id: name,
-            points: slice.corners.iter().map(|p| (p.x * w, p.y * h)).collect(),
+            points: slice
+                .shape
+                .as_ref()
+                .map_or_else(
+                    || slice.corners.to_vec(),
+                    |shape| shape.output_outline(MAX_MASK_POINTS),
+                )
+                .iter()
+                .map(|p| (p.x * w, p.y * h))
+                .collect(),
         })
         .collect();
     let input = screen
@@ -58,7 +68,11 @@ pub fn slices_to_svg(screen: &VideoScreen, size: (u32, u32)) -> String {
             let r = slice.input;
             let (x0, y0, x1, y1) = (r.x * w, r.y * h, (r.x + r.width) * w, (r.y + r.height) * h);
             let mut points = vec![(x0, y0), (x1, y0), (x1, y1), (x0, y1)];
-            if slice.rotation != 0.0 {
+            if let Some(shape) = &slice.shape {
+                let outline = shape.input_outline(MAX_MASK_POINTS).into_iter();
+                let on = |p| slice.on_picture(w / h, p);
+                points = outline.map(on).map(|p| (p.x * w, p.y * h)).collect();
+            } else if slice.rotation != 0.0 {
                 // A turned part is drawn turned (reading it back takes the box round it).
                 let corners = r.turned_corners(slice.rotation, w / h);
                 points = corners.iter().map(|p| (p.x * w, p.y * h)).collect();
@@ -70,8 +84,9 @@ pub fn slices_to_svg(screen: &VideoScreen, size: (u32, u32)) -> String {
 }
 
 /// The slices an SVG draws, with ids from `new_id`. A shape of four vertices places a slice by its
-/// corners, any other shape by the box around it; a shape in the group `input` with the same name
-/// is the part of the composition it cuts, and with none the slice cuts the whole picture.
+/// corners, any other shape is a free-form one (or the box around it when it has too many); a shape in the group
+/// `input` with the same name is the part of the composition it cuts, vertex for vertex when it has as many, and with
+/// none the slice cuts the whole picture.
 pub fn slices_from_svg(data: &[u8], mut new_id: impl FnMut() -> String) -> Result<Vec<Slice>> {
     let drawing = xhape_svg::read_outlines(data).map_err(|e| invalid(e.to_string()))?;
     let (w, h) = drawing.size;
@@ -89,10 +104,11 @@ pub fn slices_from_svg(data: &[u8], mut new_id: impl FnMut() -> String) -> Resul
     let mut slices = Vec::with_capacity(outputs.len());
     for (at, shape) in outputs.iter().enumerate() {
         let name: String = shape.id.trim().chars().take(MAX_NAME).collect();
-        let input = inputs
+        let cut = inputs
             .iter()
-            .find(|i| !shape.id.is_empty() && i.id == shape.id)
-            .map_or(Rect::FULL, |i| input_rect(&i.points, (w, h)));
+            .find(|i| !shape.id.is_empty() && i.id == shape.id);
+        let input = cut.map_or(Rect::FULL, |i| input_rect(&i.points, (w, h)));
+        let matching = cut.filter(|i| i.points.len() == shape.points.len());
         slices.push(Slice {
             id: new_id(),
             name: if name.is_empty() {
@@ -105,6 +121,11 @@ pub fn slices_from_svg(data: &[u8], mut new_id: impl FnMut() -> String) -> Resul
             corners: corners(&shape.points, (w, h)),
             hidden: false,
             mesh: None,
+            shape: free_form(
+                &shape.points,
+                matching.map(|i| (&i.points[..], input)),
+                (w, h),
+            ),
             pixels: None,
             soft_edge: SoftEdge::default(),
             test_card: TestCard::default(),
@@ -112,6 +133,46 @@ pub fn slices_from_svg(data: &[u8], mut new_id: impl FnMut() -> String) -> Resul
         });
     }
     Ok(slices)
+}
+
+/// The shape of a slice drawn with other than four vertices; `cut` are the same vertices on the picture with the
+/// rectangle round them, and without it the shape is cut out of the whole of the slice's part.
+fn free_form(
+    output: &[(f32, f32)],
+    cut: Option<(&[(f32, f32)], Rect)>,
+    (w, h): (f32, f32),
+) -> Option<SliceShape> {
+    if output.len() == 4 || !(3..=MAX_MASK_POINTS).contains(&output.len()) {
+        return None;
+    }
+    let (input, part) = cut.unwrap_or_else(|| {
+        let (x, y, x1, y1) = bounds(output, (w, h));
+        let (width, height) = ((x1 - x).max(MIN_SIDE), (y1 - y).max(MIN_SIDE));
+        let part = Rect {
+            x,
+            y,
+            width,
+            height,
+        };
+        (output, part)
+    });
+    let reach = |v: f32| v.clamp(-REACH, 1.0 + REACH);
+    let points = output
+        .iter()
+        .zip(input)
+        .map(|(to, from)| ShapePoint {
+            input: Point {
+                x: (from.0 / w - part.x) / part.width,
+                y: (from.1 / h - part.y) / part.height,
+            },
+            output: Point {
+                x: reach(to.0 / w),
+                y: reach(to.1 / h),
+            },
+            curved: false,
+        })
+        .collect();
+    Some(SliceShape { points })
 }
 
 /// The box around `points` as fractions of the drawing, as (left, top, right, bottom).
@@ -215,6 +276,7 @@ mod tests {
             corners,
             hidden: false,
             mesh: None,
+            shape: None,
             pixels: None,
             soft_edge: SoftEdge::default(),
             test_card: TestCard::default(),
@@ -275,7 +337,47 @@ mod tests {
     }
 
     #[test]
-    fn a_shape_that_is_not_a_quad_should_become_its_box() {
+    fn a_free_form_slice_should_round_trip_through_an_svg() {
+        let mut screen = mapping::screens(&[]).remove(0);
+        let size = mapping::Size {
+            width: 1000.0,
+            height: 500.0,
+        };
+        let go = |slices: &mut Vec<Slice>, op| {
+            mapping::apply(slices, op, || "s".into()).unwrap();
+        };
+        let id = || "s".to_owned();
+        go(&mut screen.slices, mapping::MappingOp::Add);
+        let shape = mapping::MaskShape::Circle;
+        go(
+            &mut screen.slices,
+            mapping::MappingOp::SetShape {
+                id: id(),
+                shape,
+                size,
+            },
+        );
+        let mut points = screen.slices[0].output_points();
+        points[0].y = 0.2;
+        screen.slices[0].set_output_points(&points).unwrap();
+        let svg = slices_to_svg(&screen, (1000, 500));
+        let back = slices_from_svg(svg.as_bytes(), || "x".into()).unwrap();
+        assert!(mapping::validate(&back).is_ok());
+        let shape = screen.slices[0].shape.as_ref().unwrap();
+        let near = |a: &[Point], b: &[Point]| {
+            assert_eq!(a.len(), b.len());
+            for (a, b) in a.iter().zip(b) {
+                assert!((a.x - b.x).hypot(a.y - b.y) < 1e-3, "{a:?} {b:?}");
+            }
+        };
+        near(&back[0].output_points(), &shape.output_outline(64));
+        let on = |p| screen.slices[0].on_picture(2.0, p);
+        let want: Vec<Point> = shape.input_outline(64).into_iter().map(on).collect();
+        near(&back[0].input_points(2.0), &want);
+    }
+
+    #[test]
+    fn a_shape_that_is_not_a_quad_should_keep_its_points() {
         let svg = br#"<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100">
             <polygon id="tri" points="10,10 90,10 50,60"/></svg>"#;
         let slices = slices_from_svg(svg, || "x".into()).unwrap();
@@ -283,6 +385,10 @@ mod tests {
         assert_eq!(
             slices[0].corners,
             [p(0.1, 0.1), p(0.9, 0.1), p(0.9, 0.6), p(0.1, 0.6)]
+        );
+        assert_eq!(
+            slices[0].output_points(),
+            [p(0.1, 0.1), p(0.9, 0.1), p(0.5, 0.6)]
         );
     }
 

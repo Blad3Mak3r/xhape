@@ -281,3 +281,83 @@ fn the_guides_of_a_snap_are_drawn_only_when_the_tool_is_on() {
     let off = ao.canvas(&screens, SIZE).unwrap();
     assert!(off.guides.is_empty() && off.segments.is_empty());
 }
+
+#[test]
+fn a_shape_is_chosen_and_its_points_are_dragged_on_the_picture() {
+    let mut ao = Advanced::default();
+    let mut screens = screens();
+    ao.select("main", Some(Surface::slice("a")), false);
+    let size = Size {
+        width: 1920.0,
+        height: 1080.0,
+    };
+    let edit = |ao: &mut Advanced,
+                screens: &mut [VideoScreen],
+                label: &str,
+                ask: &dyn Fn(&Row) -> Outcome| {
+        let list = screens.to_vec();
+        let ctx = Context {
+            screen: &list[0],
+            overlaps: false,
+            status: None,
+            picture: size,
+            display: size,
+            images: Vec::new(),
+            screens: &list,
+            fixtures: &[],
+            library: &[],
+            vj: None,
+        };
+        let rows = ao.rows(&ctx);
+        let row = rows
+            .iter()
+            .find(|row| matches!(row.label, Word::Key(key) if key == label))
+            .unwrap_or_else(|| panic!("no row {label}"));
+        let Outcome::Edit(Request::Mapping { op, .. }, after) = ask(row) else {
+            panic!("{label} asked nothing")
+        };
+        xhape_project::mapping::apply(&mut screens[0].slices, op, String::new).unwrap();
+        ao.after(&after, screens);
+    };
+    edit(&mut ao, &mut screens, "setup.video.maskShape", &|row| {
+        let Body::Select { options, .. } = &row.body else {
+            panic!("not a list")
+        };
+        let triangle = options
+            .iter()
+            .position(|o| *o == Word::Key("setup.video.shape.triangle"));
+        row.picked(triangle.unwrap())
+    });
+    assert_eq!(screens[0].slices[0].output_points().len(), 3);
+    // The point is taken where it is on the picture and the rest stays.
+    let aspect = size.width / size.height;
+    let before = screens[0].slices[0].input_points(aspect);
+    let view = (960.0, 540.0);
+    assert!(ao.press(&screens, size, before[2], view, false));
+    assert_eq!(ao.selection.points, [2]);
+    let to = Point {
+        x: before[2].x + 0.1,
+        y: before[2].y - 0.05,
+    };
+    assert!(ao.drag(&screens, size, to, false));
+    let canvas = ao.canvas(&screens, size).unwrap();
+    let near = |a: Point, b: Point| (a.x - b.x).hypot(a.y - b.y) < 1e-3;
+    assert!(
+        canvas.grips.iter().any(|g| near(g.at, to)),
+        "the draft shows it"
+    );
+    let commit = ao.release(size, to, false).unwrap();
+    xhape_project::mapping::apply_mapping_transform(&mut screens[0], &commit.transform).unwrap();
+    let after = screens[0].slices[0].input_points(aspect);
+    assert!(near(after[2], to) && near(after[0], before[0]) && near(after[1], before[1]));
+    // The switch is of the point that is picked.
+    ao.normalize(&screens);
+    edit(&mut ao, &mut screens, "setup.video.curvedPoints", &|row| {
+        row.flipped(true)
+    });
+    let shape = screens[0].slices[0].shape.as_ref().unwrap();
+    assert_eq!(
+        shape.points.iter().map(|p| p.curved).collect::<Vec<_>>(),
+        [false, false, true]
+    );
+}

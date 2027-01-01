@@ -27,9 +27,9 @@ export struct AoBlock {
     y: float,
     w: float,
     h: float,
-    // Degrees, clockwise about the middle; a turned one is drawn as the commands of a path (see `AoShape`) and its
-    // name sits at its top left corner, which is `x` and `y`.
-    rotation: float,
+    // An upright rectangle. A turned one and a free-form shape are drawn as the commands of a path (see `AoShape`), with
+    // the name at the top left corner of the slice's part, which is `x` and `y`.
+    plain: bool,
     commands: string,
     name: string,
     selected: bool,
@@ -49,7 +49,7 @@ export struct AoShape {
     invert: bool,
 }
 
-// A handle: 0 a square of the scale box, 1 the ring of rotating, 2 a corner of a slice, 3 a point of a mask. It is
+// A handle: 0 a square of the scale box, 1 the ring of rotating, 2 a corner or a point of a slice, 3 a point of a mask. It is
 // centred on its place, a fraction of the picture; `side` is its width, a ring's its diameter.
 export struct AoGrip {
     x: float,
@@ -58,6 +58,8 @@ export struct AoGrip {
     kind: int,
     selected: bool,
     first: bool,
+    // The lines curve through it, so it is drawn round.
+    curved: bool,
 }
 
 // The middle of what is picked, with its name, as a fraction of the picture.
@@ -378,7 +380,7 @@ component Canvas inherits Rectangle {
         y: block.y * root.height;
         width: block.w * root.width;
         height: block.h * root.height;
-        visible: block.rotation == 0;
+        visible: block.plain;
         background: block.leds ? transparent : block.selected ? #b4e96624 : #b6b0a61f;
         border-width: 1px;
         border-color: block.selected ? Theme.phosphor : Theme.ink-dim;
@@ -398,7 +400,7 @@ component Canvas inherits Rectangle {
         y: 0;
         width: root.width;
         height: root.height;
-        visible: block.rotation != 0;
+        visible: !block.plain;
         viewbox-x: 0;
         viewbox-y: 0;
         viewbox-width: 1000 * AoData.aspect;
@@ -410,7 +412,7 @@ component Canvas inherits Rectangle {
         opacity: block.hidden ? 0.4 : 1;
     }
     for block in AoData.blocks: Text {
-        visible: block.rotation != 0;
+        visible: !block.plain;
         x: block.x * root.width + 4px;
         y: block.y * root.height + 2px;
         width: 80px;
@@ -538,7 +540,7 @@ component Canvas inherits Rectangle {
         y: grip.y * root.height - grip.side / 2;
         width: grip.side;
         height: grip.side;
-        border-radius: grip.kind == 1 ? grip.side / 2 : 0px;
+        border-radius: grip.kind == 1 || grip.curved ? grip.side / 2 : 0px;
         background: grip.kind == 1 ? transparent : grip.first || (grip.selected && grip.kind == 3) ? Theme.phosphor : Theme.vj-ground;
         border-width: 1px;
         border-color: Theme.phosphor;
@@ -548,7 +550,7 @@ component Canvas inherits Rectangle {
             y: -3px;
             width: parent.width + 6px;
             height: parent.height + 6px;
-            border-radius: 0px;
+            border-radius: grip.curved ? self.width / 2 : 0px;
             border-width: 1px;
             border-color: Theme.ink;
         }
