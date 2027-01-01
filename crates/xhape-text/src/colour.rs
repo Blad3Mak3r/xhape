@@ -258,7 +258,7 @@ impl Paintbox<'_> {
                 let (dx, dy) = (p1.x - p0.x, p1.y - p0.y);
                 let long = dx * dx + dy * dy;
                 Box::new(move |x, y| {
-                    (long > 1e-9).then(|| ((x - p0.x) * dx + (y - p0.y) * dy) / long)
+                    (long > 1e-9).then_some(((x - p0.x) * dx + (y - p0.y) * dy) / long)
                 })
             }
             Brush::RadialGradient { c0, r0, c1, r1, .. } => {
