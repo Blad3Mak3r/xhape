@@ -65,7 +65,7 @@ impl Clear {
             cache: None,
         });
         Self {
-            slices: picture_pipeline(device, shader, layouts, format, Paint::Slice),
+            slices: picture_pipeline(device, shader, layouts, format, Paint::Slice, 1),
             straight,
             layout,
             format,

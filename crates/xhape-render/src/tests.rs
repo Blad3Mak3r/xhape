@@ -265,3 +265,58 @@ fn a_shared_picture_should_read_as_its_copy_and_as_black_without_one() {
     let lost: std::sync::Arc<dyn xhape_core::SharedPicture> = std::sync::Arc::new(Fake(None));
     assert_eq!(Pixels::Shared(&lost).rgba(2, 1), vec![0; 8]);
 }
+
+#[test]
+fn slanted_edges_are_smooth_and_two_slices_that_share_one_leave_no_line() {
+    use super::{Blend, Effects, Item, Picture, Pixels, Post, Quad, Screen, fitted_quad};
+    let Ok(mut screen) = Screen::offscreen() else {
+        return;
+    };
+    let size = (64, 64);
+    let quad = |corners| Quad {
+        corners,
+        ..fitted_quad(size, size)
+    };
+    let left = quad([[0.0, 0.0], [0.3, 0.0], [0.6, 1.0], [0.0, 1.0]]);
+    let right = quad([[0.3, 0.0], [1.0, 0.0], [1.0, 1.0], [0.6, 1.0]]);
+    for transparent in [false, true] {
+        screen.set_transparent(transparent);
+        let mut drawn = |quads: &[Quad]| {
+            let white = Picture {
+                id: 1,
+                width: 1,
+                height: 1,
+                pixels: Pixels::Rgba(&[255; 4]),
+                graph: None,
+                graph_effects: None,
+                projection: None,
+                place: [0.0, 0.0, 1.0, 1.0],
+                opacity: 1.0,
+                blend: Blend::Alpha,
+                mixer: None,
+                effects: Effects::default(),
+                nearest: false,
+            };
+            let items = [Item::Picture(white)];
+            let _ = screen.capture_through(&items, size, quads, &[], &Post::default(), 1);
+            let frame = screen.capture_finish().pop().unwrap();
+            // What is clear keeps the colour of the slice beside it.
+            let channel = if transparent { 3 } else { 0 };
+            let light = frame.rgba.iter().skip(channel).step_by(4);
+            light.copied().collect::<Vec<u8>>()
+        };
+        let between = |light: &[u8]| light.iter().filter(|v| (20..236).contains(*v)).count();
+        let alone = drawn(std::slice::from_ref(&left));
+        assert!(
+            between(&alone) > 30,
+            "{transparent}: {} between",
+            between(&alone)
+        );
+        assert_eq!((alone[32 * 64], alone[32 * 64 + 63]), (255, 0));
+        let both = drawn(&[left.clone(), right.clone()]);
+        assert!(both.iter().all(|v| *v >= 254), "a line between the slices");
+        // An upright edge stays as sharp as it was.
+        let upright = drawn(&[quad([[0.0, 0.0], [0.5, 0.0], [0.5, 1.0], [0.0, 1.0]])]);
+        assert_eq!(between(&upright), 0);
+    }
+}

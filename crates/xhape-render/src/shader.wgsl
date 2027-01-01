@@ -1,7 +1,8 @@
 struct Out {
     @builtin(position) pos: vec4f,
-    @location(0) uvq: vec3f,
-    @location(1) local: vec2f,
+    // Where the quad covers the pixel: with several samples its centre can be outside, past the end of the picture.
+    @location(0) @interpolate(perspective, centroid) uvq: vec3f,
+    @location(1) @interpolate(perspective, centroid) local: vec2f,
     @location(2) @interpolate(flat) soft: vec4f,
     @location(3) @interpolate(flat) gamma: f32,
     @location(4) @interpolate(flat) place: vec4f,

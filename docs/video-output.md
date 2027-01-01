@@ -180,7 +180,8 @@ with another resolution.
 
 A slice does not have to have four corners. In the properties of a slice, **Shape** cuts it as a **Triangle**, **Pentagon**,
 **Circle**, ellipse, diamond, hexagon, octagon or star, in the middle of the part it has. **Rectangle** makes it a
-plain slice again, and **Square** a plain slice as wide as it is high. All but the rectangle and the ellipse start as wide as they are high. From there the shape is yours:
+plain slice again, and **Square** a plain slice as wide as it is high. All but the rectangle and the ellipse start as wide as they are high. The list
+shows the shape a slice has, and **Free form** once a point of it moves apart from the others. From there the shape is yours:
 
 - Drag a point to move it, on both stages. In **Input selection** it changes what is cut out of the picture; in
   **Output transformation** it changes where that lands, and the picture bends with it. Line the points up with the object
@@ -198,6 +199,9 @@ plain slice again, and **Square** a plain slice as wide as it is high. All but t
 The [Outline](vj-generators.md#outline-outline) and [Chaser](vj-generators.md#chaser-chaser) generators follow the shape,
 so a line that runs round a slice runs round the object it is projected on. It starts at the first point, which is drawn
 filled.
+
+The edges of a slice that run at a slant or on a curve are smoothed on the outputs, with a shape or without one. Two slices
+that share a slanted side leave no line between them.
 
 A shape has no mesh: choosing one takes the mesh away. The soft edge fades towards the sides of the box around the shape,
 and **Blend overlaps** leaves it out. LEDs and the test card use that whole box, and the card is then cut by the shape.

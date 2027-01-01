@@ -38,6 +38,7 @@ mod pipelines;
 mod projection;
 mod shared;
 mod silhouette;
+mod smooth;
 mod timing;
 mod types;
 mod ycocg;
@@ -288,6 +289,8 @@ pub struct Screen {
     transparent: bool,
     /// What draws that, made by the first frame that needs it.
     clear: Option<clear::Clear>,
+    /// What smooths the slanted edges of the slices, made by the first frame that has one.
+    smooth: Option<smooth::Smooth>,
     adapter: Adapter,
     instance: wgpu::Instance,
     /// What draws the composition once for all the screens of the device (see [`compositor`]);
@@ -920,7 +923,7 @@ impl Screen {
             })
         });
         let pipeline_layouts = pipeline_layouts(&device, &layout, &masks_layout);
-        let present = picture_pipeline(&device, &shader, &pipeline_layouts, format, Paint::Over);
+        let present = picture_pipeline(&device, &shader, &pipeline_layouts, format, Paint::Over, 1);
         let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
             label: Some("picture"),
             mag_filter: wgpu::FilterMode::Linear,
@@ -970,6 +973,7 @@ impl Screen {
             sent: None,
             transparent: false,
             clear: None,
+            smooth: None,
             adapter: Adapter {
                 name: info.name,
                 vendor: info.vendor,
@@ -1077,8 +1081,7 @@ impl Screen {
         let from = self.compose(&mut encoder, items, composition, post, &mut composer);
         let composed_at = std::time::Instant::now();
         let placed = self.place(from, quads, masks, composition);
-        let onto = (&view, &self.present, wgpu::Color::BLACK);
-        self.present_pass(&mut encoder, onto, from, &placed);
+        self.present_pass(&mut encoder, (&view, Paint::Over), from, &placed);
         if let Some(timer) = &mut self.gpu_timer {
             timer.end(&mut encoder);
         }
@@ -1418,6 +1421,8 @@ impl Screen {
         } else {
             &quads[..quads.len().min(MAX_QUADS)]
         };
+        let slanted = quads.iter().any(|quad| smooth::slanted(quad, target));
+        self.prepare_smooth(slanted, target);
         let routes = &from.unwrap_or(self).routes;
         let mut data: Vec<Vertex> = Vec::new();
         let mut placed = Placed::new();
@@ -1492,24 +1497,55 @@ impl Screen {
         Some((self.compositor.clone()?, id))
     }
 
-    /// Records the pass that draws the composition's result onto `view`, cleared to `ground`, through
-    /// the quads with `pipeline`. It is the result of `from`, or this screen's own.
+    /// Makes what the next frame is drawn on when it has `slanted` edges, or lets go of it.
+    fn prepare_smooth(&mut self, slanted: bool, size: (u32, u32)) {
+        if !slanted {
+            if let Some(smooth) = &mut self.smooth {
+                smooth.release();
+            }
+            return;
+        }
+        let key = if self.transparent {
+            (Paint::Slice, self.composition_format)
+        } else {
+            (Paint::Over, self.config.format)
+        };
+        let old = self.smooth.take();
+        let (device, layouts) = (&self.device, &self.pipeline_layouts);
+        let mut smooth = smooth::Smooth::of(old, device, &self.shader, layouts, key);
+        smooth.image(device, size);
+        self.smooth = Some(smooth);
+    }
+
+    /// Records the pass that draws the composition's result onto `view` through the quads: over black, or as
+    /// [`Paint::Slice`] over nothing. It is the result of `from`, or this screen's own.
     fn present_pass(
         &self,
         encoder: &mut wgpu::CommandEncoder,
-        (view, pipeline, ground): (&wgpu::TextureView, &wgpu::RenderPipeline, wgpu::Color),
+        (view, paint): (&wgpu::TextureView, Paint),
         from: Option<&Screen>,
         placed: &Placed,
     ) {
+        let samples = self.smooth.as_ref().and_then(smooth::Smooth::drawn_on);
+        let (plain, ground) = match (paint, &self.clear) {
+            (Paint::Slice, Some(clear)) => (&clear.slices, wgpu::Color::TRANSPARENT),
+            _ => (&self.present, wgpu::Color::BLACK),
+        };
+        let pipeline = samples.map_or(plain, |(_, pipeline)| pipeline);
         let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
             label: Some("picture"),
             color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                view,
+                view: samples.map_or(view, |(samples, _)| samples),
                 depth_slice: None,
-                resolve_target: None,
+                resolve_target: samples.map(|_| view),
                 ops: wgpu::Operations {
                     load: wgpu::LoadOp::Clear(ground),
-                    store: wgpu::StoreOp::Store,
+                    // Only what the samples make is kept.
+                    store: if samples.is_some() {
+                        wgpu::StoreOp::Discard
+                    } else {
+                        wgpu::StoreOp::Store
+                    },
                 },
             })],
             ..Default::default()
@@ -1550,7 +1586,7 @@ impl Screen {
                 device,
                 self.composition_format,
                 &shared,
-                |format, paint| picture_pipeline(device, shader, layouts, format, paint),
+                |format, paint| picture_pipeline(device, shader, layouts, format, paint, 1),
             ));
         }
         let Some(compose) = self.compose.as_mut() else {
