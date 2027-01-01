@@ -81,6 +81,10 @@ fn attend(drawing: &std::thread::ScopedJoinHandle<'_, ()>) {
 }
 
 fn remove(device: &wgpu::Device) {
+    // A removed device says that all its work is done, so what it draws with is freed at once, and the threads of the
+    // software adapter still write to it.
+    let idle = device.poll(wgpu::PollType::wait_indefinitely());
+    idle.expect("the device finishes its work");
     // SAFETY: the device is only told to be removed, which any thread may do.
     unsafe {
         let device = device.as_hal::<wgpu::hal::api::Dx12>().expect("D3D12");
