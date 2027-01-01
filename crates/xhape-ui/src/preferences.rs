@@ -4,7 +4,7 @@ use crate::{
     MenuEntry, PreferencePage, PreferenceRow, PreferencesWindow as Window, Theme, Words, editor,
 };
 use slint::winit_030::WinitWindowAccessor;
-use slint::{ComponentHandle, Model, ModelRc, SharedString};
+use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel};
 use std::sync::atomic::{AtomicI32, Ordering};
 use std::sync::{Arc, Mutex};
 use xhape_app::control::bindings;
@@ -16,6 +16,7 @@ use xhape_app::{
     web::{Mode, Role, WebView},
 };
 use xhape_core::FrameRate;
+use xhape_engine::artnet::DmxView;
 use xhape_engine::control::{Feedback, TriggerKind};
 use xhape_engine::network::{self, NetworkInterface};
 use xhape_project::Autosave;
@@ -349,6 +350,7 @@ impl Data {
             None => Default::default(),
         });
         w.set_web_page(page == Page::Web);
+        w.set_dmx_page(page == Page::Artnet && matches!(self.links[2], LinkState::Listening(_)));
         let web = self.web.as_ref().filter(|_| page == Page::Web);
         web::draw_address(w, web);
         let mut rows = vec![];
@@ -994,6 +996,43 @@ impl Data {
             }
         }
         w.set_rows(ModelRc::from(rows.as_slice()));
+    }
+}
+
+/// Shows what the Art-Net input hears. It runs many times a second, so it only touches what changed.
+fn draw_dmx(w: &Window, levels: &VecModel<i32>, view: Option<DmxView>) {
+    let Some(view) = view else {
+        w.set_dmx_universes(Default::default());
+        return;
+    };
+    let names = view.universes.iter().map(|universe| universe.to_string());
+    if !w
+        .get_dmx_universes()
+        .iter()
+        .map(|e| e.label)
+        .eq(names.clone())
+    {
+        let entries: Vec<_> = names
+            .map(|name| MenuEntry {
+                label: name.into(),
+                ..Default::default()
+            })
+            .collect();
+        w.set_dmx_universes(ModelRc::from(entries.as_slice()));
+    }
+    let current = view.universes.iter().position(|u| *u == view.universe);
+    w.set_dmx_current(current.map_or(-1, |at| at as i32));
+    w.set_dmx_sender(view.sender.to_string().into());
+    w.set_dmx_packets(view.packets.to_string().into());
+    w.set_dmx_silent(view.silent);
+    if levels.row_count() != view.values.len() {
+        levels.set_vec(view.values.into_iter().map(i32::from).collect::<Vec<_>>());
+        return;
+    }
+    for (at, value) in view.values.into_iter().map(i32::from).enumerate() {
+        if levels.row_data(at) != Some(value) {
+            levels.set_row_data(at, value);
+        }
     }
 }
 
@@ -1843,6 +1882,20 @@ pub fn create(
             });
         });
     });
+    let levels = std::rc::Rc::new(VecModel::default());
+    w.set_dmx_levels(levels.clone().into());
+    let weak = w.as_weak();
+    let backend = app.clone();
+    w.on_read_dmx(move || {
+        // The window is hidden, not dropped, when it is closed.
+        if let Some(w) = weak.upgrade().filter(|w| w.window().is_visible()) {
+            draw_dmx(
+                &w,
+                &levels,
+                backend.dmx_view(w.get_dmx_wanted().parse().ok()),
+            );
+        }
+    });
     let weak = w.as_weak();
     let shared = data.clone();
     let stop = app.clone();
@@ -2013,6 +2066,47 @@ mod tests {
         assert!(!has(&folded, Page::Ltc) && has(&folded, Page::Midi));
         // The header keeps the lamp of the page it hides.
         assert!(folded[w.get_chosen_row() as usize].group);
+    }
+
+    #[test]
+    fn the_dmx_viewer_should_follow_what_the_input_hears() {
+        i_slint_backend_testing::init_no_event_loop();
+        let w = Window::new().unwrap();
+        let mut state = Data {
+            mode: Some(Mode::Vj),
+            ..Default::default()
+        };
+        w.set_page(Page::Artnet.index());
+        state.draw(&w);
+        assert!(!w.get_dmx_page(), "the input is off");
+        state.links[2] = LinkState::Listening("0.0.0.0:6454".into());
+        state.draw(&w);
+        assert!(w.get_dmx_page());
+
+        let levels = std::rc::Rc::new(VecModel::default());
+        w.set_dmx_levels(levels.clone().into());
+        let heard = |universe, values: &[u8]| DmxView {
+            universes: vec![0, 3],
+            universe,
+            values: values.to_vec(),
+            sender: [10, 0, 0, 9].into(),
+            packets: 7,
+            silent: false,
+        };
+        let shown = || w.get_dmx_levels().iter().collect::<Vec<_>>();
+        draw_dmx(&w, &levels, Some(heard(3, &[0, 128, 255])));
+        assert_eq!((w.get_dmx_current(), shown()), (1, vec![0, 128, 255]));
+        assert_eq!(w.get_dmx_sender(), "10.0.0.9");
+        draw_dmx(&w, &levels, Some(heard(3, &[0, 129, 255])));
+        assert_eq!(shown(), vec![0, 129, 255]);
+        draw_dmx(&w, &levels, Some(heard(0, &[5])));
+        assert_eq!((w.get_dmx_current(), shown()), (0, vec![5]));
+        draw_dmx(&w, &levels, None);
+        assert_eq!(w.get_dmx_universes().row_count(), 0);
+
+        w.set_page(Page::Midi.index());
+        state.draw(&w);
+        assert!(!w.get_dmx_page());
     }
 
     #[test]

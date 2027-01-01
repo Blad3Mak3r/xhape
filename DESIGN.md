@@ -296,7 +296,7 @@ Every sound setting lives in the Audio group, each route in exactly one place. D
 
 ### Remote control preferences
 
-Remote control is a group of its own in the Preferences list: MIDI, OSC, Art-Net and Web remote, each with its switch or port and the word of its state (Listening, Disconnected or the error). The MIDI page adds the assignments: a new one is made by picking an action and pressing Learn, which waits for the next pad, and each is a group headed by the pad as a controller's manual writes it, with its action, the number some actions take and Remove. Art-Net is for a VJ show, whose grid it drives. The choices are saved at once and belong to the machine.
+Remote control is a group of its own in the Preferences list: MIDI, OSC, Art-Net and Web remote, each with its switch or port and the word of its state (Listening, Disconnected or the error). The MIDI page adds the assignments: a new one is made by picking an action and pressing Learn, which waits for the next pad, and each is a group headed by the pad as a controller's manual writes it, with its action, the number some actions take and Remove. Art-Net is for a VJ show, whose grid it drives. While it listens, its page ends in the DMX viewer (`ui/dmx-viewer.slint`): a universe as rows of 16 `screen` cells, each with the channel number, the value in the measure face and a `phosphor-dim` fill as high as the level, under a lamp that says who sends or that there is no signal. The choices are saved at once and belong to the machine.
 
 ### Snap
 
