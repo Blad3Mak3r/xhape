@@ -57,6 +57,8 @@ struct Pane {
 pub struct LibraryView {
     panes: [Pane; 3],
     pub filter: Filter,
+    /// The width of the larger copy that opens over the dock.
+    pub larger: f32,
     /// The file the user picked, or asked to see.
     pub picked: Option<String>,
     /// The kind written into the window.
@@ -93,7 +95,7 @@ impl LibraryView {
         }
     }
 
-    pub fn set_width(&mut self, tab: Tab, width: f32) {
+    fn set_width(&mut self, tab: Tab, width: f32) {
         let pane = &mut self.panes[at(tab)];
         if (pane.width - width).abs() > 0.5 {
             pane.width = width;
@@ -114,11 +116,18 @@ impl LibraryView {
             .unwrap_or(-1)
     }
 
-    /// The tabs that something shows; only those are made.
-    pub fn show(&mut self, tabs: &[Tab]) {
+    /// The tabs that something shows, each with the width it is listed in; only those are made.
+    pub fn show(&mut self, tabs: &[(Tab, f32)]) {
         for tab in [Tab::Media, Tab::Generators, Tab::Effects] {
+            let width = tabs
+                .iter()
+                .find(|(shown, _)| *shown == tab)
+                .map(|(_, w)| *w);
+            if let Some(width) = width {
+                self.set_width(tab, width);
+            }
             let pane = &mut self.panes[at(tab)];
-            let shown = tabs.contains(&tab);
+            let shown = width.is_some();
             if shown && !pane.shown {
                 pane.dirty = true;
             }

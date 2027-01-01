@@ -131,7 +131,8 @@ export global LibraryData {
     callback item-activated(int, int);
     // A preset key under the card `item`, by its place in the card.
     callback preset-clicked(int, int, int);
-    callback width-changed(int, length);
+    // The larger copy opened, closed or took another width, which is this one.
+    callback larger-changed(length);
     // What a drag of an entry carries as text, and what a drop of it names: a clip, a file, a generator or an effect
     // (empty for anything else); `effect-of` only for an effect.
     // The list under the keyboard: the entry the arrows go to from one (columns, rows), and what Return does with it,
@@ -736,9 +737,6 @@ export component LibraryBody inherits Rectangle {
     changed serial => {
         flick.content-y = -max(0px, min(root.list.focus-y - 12px, flick.content-height - flick.height));
     }
-    changed width => { LibraryData.width-changed(root.tab, self.width); }
-    changed tab => { LibraryData.width-changed(root.tab, self.width); }
-    init => { LibraryData.width-changed(root.tab, self.width); }
 
     // The second row of the head of the media tab: where the files come from, and what the folders can do.
     private property <length> sub-h: root.tab == 0 ? 32px : 0px;
@@ -923,9 +921,13 @@ export component LibraryBody inherits Rectangle {
 // while a file is dragged from it, so the grid under it shows where the file can go. It is nothing while none is open.
 export component LibraryFloat inherits Rectangle {
     in property <length> bottom-gap;
+    private property <length> larger: min(840px, root.width * 0.85);
+    private property <int> expanded: LibraryData.expanded;
+    changed larger => { LibraryData.larger-changed(root.larger); }
+    changed expanded => { LibraryData.larger-changed(root.larger); }
     // The window around it is not blocked: only the panel itself takes the pointer.
     if LibraryData.expanded >= 0: Rectangle {
-        width: min(840px, root.width * 0.85);
+        width: root.larger;
         height: min(520px, root.height * 0.56);
         x: root.width - self.width - 16px;
         y: root.height - self.height - root.bottom-gap;

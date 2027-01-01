@@ -288,11 +288,9 @@ impl VjEditor {
             },
         );
         self.on_library(
-            |d, f| d.on_width_changed(move |tab, width| f((tab, width))),
-            |e, (tab, width)| {
-                if let Some(tab) = Tab::from_index(tab) {
-                    e.library.borrow_mut().set_width(tab, width);
-                }
+            |d, f| d.on_larger_changed(f),
+            |e, width| {
+                e.library.borrow_mut().larger = width;
                 e.refresh();
             },
         );
