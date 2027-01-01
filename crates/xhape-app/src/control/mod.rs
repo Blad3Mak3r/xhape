@@ -30,6 +30,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 use xhape_core::patience;
+use xhape_engine::artnet::DmxView;
 use xhape_engine::control::{
     Binding, ControlAction, Feedback, KeyMsg, MidiTrigger, action_for, dedup, marker_target,
     osc_action, seek_target,
@@ -264,6 +265,12 @@ impl App {
             move || changes.next(control.view()),
             sink,
         );
+    }
+
+    /// The channels the Art-Net input hears of the universe `wanted`, or of the first one heard; `None` while it is
+    /// off or nothing has arrived.
+    pub fn dmx_view(&self, wanted: Option<u16>) -> Option<DmxView> {
+        self.control.dmx_view(wanted)
     }
 
     /// Keeps `prefs`, opens the inputs they ask for and answers with how that went. Sending the same
