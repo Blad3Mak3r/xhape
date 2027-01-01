@@ -13,6 +13,7 @@ use crate::video::VideoOutputStatus;
 pub mod canvas;
 pub mod fixture;
 pub mod gesture;
+pub mod points;
 pub mod props;
 pub mod select;
 pub mod tools;
@@ -21,6 +22,7 @@ pub mod words;
 
 pub use canvas::{Canvas, Handle, Hit};
 use gesture::{Draft, Gesture};
+pub use points::Pointer;
 pub use props::{Added, After, Body, Context, Key, LibraryOp, Outcome, Request, Row, images, rows};
 pub use select::{Kind, Selection, Surface};
 pub use tools::{Mode, Number, Stage, Switch, Tools};

@@ -1911,6 +1911,10 @@ msgctxt "setup.video.addPoint"
 msgid "Add point"
 msgstr "Añadir punto"
 
+msgctxt "setup.video.addPointHere"
+msgid "Add point here"
+msgstr "Añadir punto aquí"
+
 msgctxt "setup.video.removePoint"
 msgid "Remove point"
 msgstr "Quitar punto"
@@ -12596,8 +12600,8 @@ msgid "Selected: {0}"
 msgstr "Selección: {0}"
 
 msgctxt "vj.ao.selectHint"
-msgid "Shift-click to add or remove a shape or point. Press Esc to cancel a drag or clear the selection."
-msgstr "Haz clic con Mayús para añadir o quitar una forma o un punto. Pulsa Esc para cancelar un arrastre o borrar la selección."
+msgid "Double-click a line to add a point, and press Delete to remove the selected ones. Shift-click to select several. Press Esc to cancel a drag or clear the selection."
+msgstr "Haz doble clic en una línea para añadir un punto y pulsa Supr para quitar los seleccionados. Haz clic con Mayús para seleccionar varios. Pulsa Esc para cancelar un arrastre o borrar la selección."
 
 msgctxt "vj.ao.move"
 msgid "Move"

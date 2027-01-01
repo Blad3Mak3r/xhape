@@ -322,6 +322,53 @@ pub(super) fn flatten(points: &[Point], curved: impl Fn(usize) -> bool, most: us
     outline
 }
 
+/// The line of a closed outline through `points` that is nearest to `at`: the point it starts at, how far along it the
+/// nearest place is (0 to 1) and how many pixels away, in a picture drawn `viewport` pixels large.
+pub fn nearest_line(
+    points: &[Point],
+    curved: impl Fn(usize) -> bool,
+    at: Point,
+    viewport: (f32, f32),
+) -> Option<(usize, f32, f32)> {
+    const STEPS: usize = 32;
+    let n = points.len();
+    let pixels = |p: Point| ((p.x - at.x) * viewport.0, (p.y - at.y) * viewport.1);
+    (0..n)
+        .flat_map(|i| {
+            let steps = if curved(i) || curved((i + 1) % n) {
+                STEPS
+            } else {
+                1
+            };
+            (0..steps).map(move |step| (i, step, steps))
+        })
+        .map(|(i, step, steps)| {
+            let end = |step: usize| {
+                let t = step as f32 / steps as f32;
+                pixels(curve_at(points, &curved, i, t))
+            };
+            let (a, b) = (end(step), end(step + 1));
+            let (dx, dy) = (b.0 - a.0, b.1 - a.1);
+            let t = -(a.0 * dx + a.1 * dy) / (dx * dx + dy * dy).max(f32::EPSILON);
+            let t = t.clamp(0.0, 1.0);
+            let far = (a.0 + dx * t).hypot(a.1 + dy * t);
+            // A straight line runs slowly at its ends as a curve does, so its place is looked for again.
+            let along = if steps == 1 {
+                straight(t)
+            } else {
+                (step as f32 + t) / steps as f32
+            };
+            (i, along, far)
+        })
+        .min_by(|a, b| a.2.total_cmp(&b.2))
+}
+
+/// The `t` at which [`curve_at`] is `part` of the way along a line between two corners, where it goes as
+/// `3t² - 2t³`.
+fn straight(part: f32) -> f32 {
+    0.5 - ((1.0 - 2.0 * part).asin() / 3.0).sin()
+}
+
 type Wide = (f64, f64);
 
 fn wide(p: Point) -> Wide {
@@ -614,6 +661,20 @@ mod tests {
         let inputs = slice.shape.as_ref().unwrap().inputs();
         let (x0, y0, x1, y1) = bounds(&inputs);
         assert!(near(pt(x0, y0), pt(0.0, 0.0)) && near(pt(x1, y1), pt(1.0, 1.0)));
+    }
+
+    #[test]
+    fn a_place_near_a_line_should_be_found_on_it() {
+        let points = [pt(0.0, 0.0), pt(1.0, 0.0), pt(1.0, 1.0), pt(0.0, 1.0)];
+        let view = (1000.0, 500.0);
+        for part in [0.05, 0.1, 0.5, 0.8, 0.95] {
+            let (i, along, far) = nearest_line(&points, |_| false, pt(part, 0.01), view).unwrap();
+            assert!(i == 0 && (far - 5.0).abs() < 1e-2, "{part}: {i} {far}");
+            assert!(near(curve_at(&points, &|_| false, i, along), pt(part, 0.0)));
+        }
+        let on = curve_at(&points, &|i| i == 2, 2, 0.3);
+        let (i, along, far) = nearest_line(&points, |i| i == 2, on, view).unwrap();
+        assert!(i == 2 && (along - 0.3).abs() < 0.01 && far < 0.5);
     }
 
     #[test]

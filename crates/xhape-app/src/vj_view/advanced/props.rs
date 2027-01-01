@@ -278,7 +278,7 @@ fn mapping(screen: &str, op: MappingOp) -> Outcome {
     )
 }
 
-fn mask(screen: &str, op: MaskOp, after: After) -> Outcome {
+pub(super) fn mask(screen: &str, op: MaskOp, after: After) -> Outcome {
     Outcome::Edit(
         Request::Mask {
             screen: screen.into(),
@@ -292,7 +292,7 @@ fn screen_op(op: ScreenOp, after: After) -> Outcome {
     Outcome::Edit(Request::Screen(op), after)
 }
 
-fn key(text: Word, on: bool, disabled: bool) -> Key {
+pub(super) fn key(text: Word, on: bool, disabled: bool) -> Key {
     Key { text, on, disabled }
 }
 
@@ -877,18 +877,20 @@ fn shape_rows(
             let op = MappingOp::AddShapePoint {
                 id: id.clone(),
                 after: at,
+                along: 0.5,
                 size,
             };
             ask(op, After::Points(vec![at + 1]))
         })
     };
+    let gone = picked.to_vec();
     let remove: Do<()> = Rc::new(move |()| {
-        let op = MappingOp::RemoveShapePoint {
+        let op = MappingOp::RemoveShapePoints {
             id: id.clone(),
-            index: at,
+            points: gone.clone(),
             size,
         };
-        ask(op, After::Points(vec![at.saturating_sub(1)]))
+        ask(op, After::Points(Vec::new()))
     });
     let full = count >= MAX_MASK_POINTS;
     rows.push(
@@ -899,7 +901,8 @@ fn shape_rows(
                 key(
                     k("setup.video.removePoint"),
                     false,
-                    count <= 3 || picked.is_empty(),
+                    // The points of a mesh are not those of the shape it would become.
+                    count < picked.len() + 3 || picked.is_empty() || slice.mesh.is_some(),
                 ),
             ]),
         )
@@ -1028,6 +1031,7 @@ fn mask_rows(rows: &mut Vec<Row>, screen: &str, mask_: &Mask, point: usize, disp
                 MaskOp::AddPoint {
                     id: id.clone(),
                     after: at,
+                    along: 0.5,
                 },
                 After::Points(vec![point + 1]),
             ),
@@ -1035,9 +1039,9 @@ fn mask_rows(rows: &mut Vec<Row>, screen: &str, mask_: &Mask, point: usize, disp
         Some((
             key(k("setup.video.removePoint"), false, mask_.points.len() <= 3),
             op(
-                MaskOp::RemovePoint {
+                MaskOp::RemovePoints {
                     id: id.clone(),
-                    index: at,
+                    points: vec![at],
                 },
                 After::Points(vec![point.saturating_sub(1)]),
             ),

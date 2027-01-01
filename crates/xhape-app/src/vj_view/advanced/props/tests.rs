@@ -230,7 +230,8 @@ fn a_mask_keeps_three_points_and_adding_one_picks_the_next() {
         op,
         MaskOp::AddPoint {
             id: "m".into(),
-            after: 1
+            after: 1,
+            along: 0.5
         }
     );
     assert_eq!(after, After::Points(vec![2]));

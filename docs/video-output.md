@@ -185,10 +185,12 @@ plain slice again, and **Square** a plain slice as wide as it is high. All but t
 - Drag a point to move it, on both stages. In **Input selection** it changes what is cut out of the picture; in
   **Output transformation** it changes where that lands, and the picture bends with it. Line the points up with the object
   on the output, and cut the picture as you like on the input.
-- **Add point** puts one after the selected point, and **Remove point** takes it away. A shape has 3 to 64 points. On a
-  plain slice, **Add point** makes a shape of its four corners.
+- Double-click a line to add a point there, and press Delete to remove the selected points. A right click on a line or on a
+  point offers the same, and the curve of the point. **Add point** in the properties puts one after the selected point. A
+  shape has 3 to 64 points. Adding a point to a plain slice makes a shape of its four corners. A slice with a mesh keeps
+  the points of its mesh. The points of a mask are added and removed in the same ways.
 - **Curved lines** joins the points with a curve instead of straight lines. With points selected, the switch is of those
-  alone: the lines curve through them and the other points stay corners. To bend one side, add a point to it, turn its
+  alone: the lines curve through them and the other points stay corners. A point added to a curved line is curved too. To bend one side, add a point to it, turn its
   curve on and drag it. Curved points are drawn round.
 - Shift adds points to the selection, and what is picked moves, scales and turns together. The place of the selected
   points on the screen can also be typed.

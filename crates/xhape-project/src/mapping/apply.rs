@@ -56,12 +56,14 @@ pub enum MappingOp {
     AddShapePoint {
         id: String,
         after: usize,
+        /// How far along the line to the next point, 0 to 1.
+        along: f32,
         size: Size,
     },
     /// A shape keeps at least three points.
-    RemoveShapePoint {
+    RemoveShapePoints {
         id: String,
-        index: usize,
+        points: Vec<usize>,
         size: Size,
     },
     /// Curves the lines that meet at these points, or makes them corners; all of them when there are none.
@@ -289,7 +291,13 @@ pub fn apply(
             let at = find(slices, &id)?;
             slices[at].set_shape(shape, size);
         }
-        MappingOp::AddShapePoint { id, after, size } => {
+        MappingOp::AddShapePoint {
+            id,
+            after,
+            along,
+            size,
+        } => {
+            let along = finite_or(along, 0.5).clamp(0.0, 1.0);
             let at = find(slices, &id)?;
             let aspect = aspect_of(size)?;
             let shape = slices[at].shape_mut();
@@ -300,21 +308,19 @@ pub fn apply(
             let (inputs, outputs) = (shape.inputs(), shape.outputs());
             let curved = |i: usize| shape.points[i].curved;
             let point = ShapePoint {
-                input: curve_at(&inputs, &curved, after, 0.5),
-                output: within_reach(curve_at(&outputs, &curved, after, 0.5)),
-                curved: curved(after) && curved((after + 1) % n),
+                input: curve_at(&inputs, &curved, after, along),
+                output: within_reach(curve_at(&outputs, &curved, after, along)),
+                // On a line that bends it is part of the curve, which a corner would break.
+                curved: curved(after) || curved((after + 1) % n),
             };
             shape.points.insert(after + 1, point);
             slices[at].fit_shape(aspect);
         }
-        MappingOp::RemoveShapePoint { id, index, size } => {
+        MappingOp::RemoveShapePoints { id, points, size } => {
             let at = find(slices, &id)?;
             let aspect = aspect_of(size)?;
             let shape = slices[at].shape_mut();
-            if shape.points.len() <= 3 || index >= shape.points.len() {
-                return Err(ProjectError::Invalid("a shape keeps three points".into()));
-            }
-            shape.points.remove(index);
+            shape.points = without(&shape.points, &points)?;
             slices[at].fit_shape(aspect);
         }
         MappingOp::SetCurved {
@@ -616,11 +622,12 @@ mod tests {
         let add = |after| MappingOp::AddShapePoint {
             id: id(),
             after,
+            along: 0.5,
             size,
         };
-        let remove = |index| MappingOp::RemoveShapePoint {
+        let remove = |index| MappingOp::RemoveShapePoints {
             id: id(),
-            index,
+            points: vec![index],
             size,
         };
         // A plain slice becomes a shape of its corners, with a point in the middle of its top side.

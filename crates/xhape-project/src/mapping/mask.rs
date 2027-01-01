@@ -82,15 +82,17 @@ pub enum MaskOp {
         id: String,
         points: Vec<Point>,
     },
-    /// A point halfway between point `after` and the next one.
+    /// A point on the line between point `after` and the next one.
     AddPoint {
         id: String,
         after: usize,
+        /// How far along the line to the next point, 0 to 1.
+        along: f32,
     },
     /// A mask keeps at least three points.
-    RemovePoint {
+    RemovePoints {
         id: String,
-        index: usize,
+        points: Vec<usize>,
     },
     SetInvert {
         id: String,
@@ -180,6 +182,21 @@ fn bounding_box(points: &[Point]) -> (f32, f32, f32, f32) {
     (x0.min(1.0 - w).max(0.0), y0.min(1.0 - h).max(0.0), w, h)
 }
 
+/// The points of an outline but those at `gone`; an outline keeps at least three.
+pub(super) fn without<T: Clone>(points: &[T], gone: &[usize]) -> Result<Vec<T>> {
+    let kept = points.iter().enumerate();
+    let kept: Vec<T> = kept
+        .filter(|(at, _)| !gone.contains(at))
+        .map(|(_, point)| point.clone())
+        .collect();
+    if kept.len() < 3 || gone.iter().any(|&at| at >= points.len()) {
+        return Err(ProjectError::Invalid(
+            "an outline keeps three points".into(),
+        ));
+    }
+    Ok(kept)
+}
+
 /// Applies `op` to a screen's `masks`; `new_id` names a new mask. The caller validates the result.
 pub fn edit_masks(
     masks: &mut Vec<Mask>,
@@ -236,26 +253,20 @@ pub fn edit_masks(
             }
             masks[at].points = points.into_iter().map(inside).collect();
         }
-        MaskOp::AddPoint { id, after } => {
+        MaskOp::AddPoint { id, after, along } => {
             let at = find(masks, &id)?;
+            let smooth = masks[at].smooth;
             let points = &mut masks[at].points;
             if points.len() >= MAX_MASK_POINTS || after >= points.len() {
                 return Err(ProjectError::Invalid("no room for another point".into()));
             }
-            let (a, b) = (points[after], points[(after + 1) % points.len()]);
-            let middle = Point {
-                x: (a.x + b.x) / 2.0,
-                y: (a.y + b.y) / 2.0,
-            };
-            points.insert(after + 1, middle);
+            let along = finite_or(along, 0.5).clamp(0.0, 1.0);
+            let point = inside(curve_at(points, &|_| smooth, after, along));
+            points.insert(after + 1, point);
         }
-        MaskOp::RemovePoint { id, index } => {
+        MaskOp::RemovePoints { id, points } => {
             let at = find(masks, &id)?;
-            let points = &mut masks[at].points;
-            if points.len() <= 3 || index >= points.len() {
-                return Err(ProjectError::Invalid("a mask keeps three points".into()));
-            }
-            points.remove(index);
+            masks[at].points = without(&masks[at].points, &points)?;
         }
         MaskOp::SetInvert { id, invert } => {
             let at = find(masks, &id)?;
@@ -351,10 +362,12 @@ mod tests {
         let add = MaskOp::AddPoint {
             id: "m".into(),
             after: 3,
+            along: 0.5,
         };
         edit_masks(&mut masks, add, String::new).unwrap();
         // Between the last point and the first: the middle of the left side.
-        assert_eq!(masks[0].points[4], Point { x: 0.4, y: 0.5 });
+        let added = masks[0].points[4];
+        assert!((added.x - 0.4).abs() < 1e-6 && (added.y - 0.5).abs() < 1e-6);
         let mut far = masks[0].points.clone();
         far[0] = Point { x: -3.0, y: 1.5 };
         let set = MaskOp::SetPoints {
@@ -369,15 +382,15 @@ mod tests {
         };
         assert!(edit_masks(&mut masks, fewer, String::new).is_err());
         for _ in 0..2 {
-            let remove = MaskOp::RemovePoint {
+            let remove = MaskOp::RemovePoints {
                 id: "m".into(),
-                index: 0,
+                points: vec![0],
             };
             edit_masks(&mut masks, remove, String::new).unwrap();
         }
-        let last = MaskOp::RemovePoint {
+        let last = MaskOp::RemovePoints {
             id: "m".into(),
-            index: 0,
+            points: vec![0],
         };
         assert!(edit_masks(&mut masks, last, String::new).is_err());
         assert!(validate_masks(&masks).is_ok());

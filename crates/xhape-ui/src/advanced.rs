@@ -13,13 +13,14 @@ use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
 use std::time::Duration;
 
+use slint::platform::Key;
 use slint::winit_030::WinitWindowAccessor;
 use slint::{ComponentHandle, Model, ModelRc, Timer, TimerMode, VecModel};
 use xhape_app::App;
 use xhape_app::video::{FrameSource, VideoOutputStatus};
 use xhape_app::vj_view::advanced::{
-    Advanced, After, Body, Canvas, Context, Handle, Mode, Navigation, Number, Outcome, Request,
-    Row, RowKind, Stage, Switch, TreeRow, Word,
+    Advanced, After, Body, Canvas, Context, Handle, Mode, Navigation, Number, Outcome, Pointer,
+    Request, Row, RowKind, Stage, Switch, TreeRow, Word,
 };
 use xhape_core::FrameRate;
 use xhape_project::mapping::{Fixture, MappingOp, Point, ScreenOp, Size, VideoScreen};
@@ -79,6 +80,8 @@ struct Inner {
     /// The screen whose LEDs are shown over the picture, and their stream.
     leds: Option<(String, Stream)>,
     message: String,
+    /// What the keys of the menu of a right click ask.
+    menu: Vec<Outcome>,
 }
 
 struct Models {
@@ -269,6 +272,12 @@ fn colour(hex: &str) -> slint::Color {
     slint::Color::from_rgb_u8(byte(1), byte(3), byte(5))
 }
 
+/// The place `x`, `y` of the viewport on the stage, which is `size` pixels large.
+fn pointer(inner: &Inner, size: Size, x: f32, y: f32) -> Pointer {
+    let (at, viewport) = inner.navigation.picture_point(size, Point { x, y });
+    Pointer { at, viewport }
+}
+
 fn entry(label: String) -> MenuEntry {
     ticked(label, false, false)
 }
@@ -392,6 +401,7 @@ impl<E: Host> AdvancedOutput<E> {
                 stream: None,
                 leds: None,
                 message: String::new(),
+                menu: Vec::new(),
             }),
             models,
             // Always pixels: the composition's textures are one ring that the VJ dock's monitors also draw into, so
@@ -1131,6 +1141,65 @@ impl<E: Host> AdvancedOutput<E> {
             },
         );
         self.on(
+            |d, f| d.on_canvas_doubled(move |x, y| f((x, y))),
+            |ao, (x, y)| {
+                let outcome = {
+                    let mut inner = ao.inner.borrow_mut();
+                    let Some(view) = ao.view(&inner) else {
+                        return;
+                    };
+                    let size = view.stage(&inner.ao);
+                    let pointer = pointer(&inner, size, x, y);
+                    inner
+                        .ao
+                        .double_click(&view.screens, size, view.picture, pointer)
+                };
+                ao.run(outcome);
+            },
+        );
+        self.on(
+            |d, f| d.on_canvas_menu(move |x, y| f((x, y))),
+            |ao, (x, y)| {
+                ao.window.invoke_focus_keys();
+                let keys = {
+                    let mut inner = ao.inner.borrow_mut();
+                    let Some(view) = ao.view(&inner) else {
+                        return;
+                    };
+                    let size = view.stage(&inner.ao);
+                    let pointer = pointer(&inner, size, x, y);
+                    inner.ao.menu(&view.screens, size, view.picture, pointer)
+                };
+                if keys.is_empty() {
+                    return;
+                }
+                let (keys, asks): (Vec<_>, Vec<_>) = keys.into_iter().unzip();
+                ao.inner.borrow_mut().menu = asks;
+                ao.draw();
+                let (say, many) = ao.words();
+                let list: Vec<MenuEntry> = keys
+                    .iter()
+                    .map(|key| ticked(key.text.text(&say, &many), key.on, key.disabled))
+                    .collect();
+                let data = ao.window.global::<AoData>();
+                data.set_menu(ModelRc::new(VecModel::from(list)));
+                ao.window.invoke_open_menu(x, y);
+            },
+        );
+        self.on(
+            |d, f| d.on_menu_chosen(f),
+            |ao, row| {
+                let asks = std::mem::take(&mut ao.inner.borrow_mut().menu);
+                let chosen = usize::try_from(row)
+                    .ok()
+                    .and_then(|i| asks.into_iter().nth(i));
+                if let Some(outcome) = chosen {
+                    ao.run(outcome);
+                }
+                ao.window.invoke_focus_keys();
+            },
+        );
+        self.on(
             |d, f| d.on_canvas_cancelled(move || f(())),
             |ao, ()| {
                 let mut inner = ao.inner.borrow_mut();
@@ -1299,6 +1368,10 @@ impl<E: Host> AdvancedOutput<E> {
                 .and_then(|i| inner.rows.get(i))
                 .map_or(Outcome::Nothing, ask)
         };
+        self.run(outcome);
+    }
+
+    fn run(self: &Rc<Self>, outcome: Outcome) {
         match outcome {
             Outcome::Nothing => {}
             Outcome::Edit(request, after) => self.edit(request, after),
@@ -1316,10 +1389,25 @@ impl<E: Host> AdvancedOutput<E> {
     }
 
     fn key(self: &Rc<Self>, text: &str, ctrl: bool, alt: bool, shift: bool, meta: bool) -> bool {
-        if text.chars().eq([char::from(slint::platform::Key::Escape)]) {
+        if text.chars().eq([char::from(Key::Escape)]) {
             let changed = self.inner.borrow_mut().ao.escape();
             self.draw();
             return changed;
+        }
+        let delete = [Key::Delete, Key::Backspace].map(char::from);
+        if !(ctrl || alt || shift || meta) && delete.iter().any(|key| text.chars().eq([*key])) {
+            let outcome = {
+                let inner = self.inner.borrow();
+                match self.view(&inner) {
+                    Some(view) if !inner.ao.dragging() => {
+                        inner.ao.delete_points(&view.screens, view.picture)
+                    }
+                    _ => Outcome::Nothing,
+                }
+            };
+            let taken = !matches!(outcome, Outcome::Nothing);
+            self.run(outcome);
+            return taken;
         }
         let Some(editor) = self.editor.upgrade() else {
             return false;

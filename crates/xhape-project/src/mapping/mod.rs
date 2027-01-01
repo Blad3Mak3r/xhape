@@ -36,7 +36,7 @@ pub use mesh::*;
 pub use pixels::*;
 pub use preset::OutputPreset;
 pub use screen::*;
-pub use shape::{ShapePoint, ShapeVertex, SliceShape};
+pub use shape::{ShapePoint, ShapeVertex, SliceShape, nearest_line};
 pub use slice::*;
 #[cfg(test)]
 use support::added;
