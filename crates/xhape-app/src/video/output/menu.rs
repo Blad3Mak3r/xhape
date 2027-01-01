@@ -239,7 +239,8 @@ impl VideoOutputs {
                     .iter()
                     .filter(|slice| !slice.hidden)
                     .map(|slice| {
-                        quad_of(slice, vj.as_deref(), size.0 as f32 / size.1.max(1) as f32)
+                        let aspect = size.0 as f32 / size.1.max(1) as f32;
+                        quad_of(slice, vj.as_deref(), aspect, &mut Cuts::default())
                     })
                     .collect()
             };

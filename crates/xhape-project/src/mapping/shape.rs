@@ -103,9 +103,13 @@ impl SliceShape {
     }
 
     /// The triangles that draw the shape, three vertices each. They are small, so that the picture bends evenly
-    /// across the shape instead of folding where two of them meet.
+    /// across the shape instead of folding where two of them meet; a shape that bends nothing takes as few as it can.
     pub fn triangles(&self) -> Vec<ShapeVertex> {
         let (from, to) = (self.drawn_input(), self.drawn_output());
+        if alike(&to, &from, EXACT) {
+            let corners = ears(&to).into_iter().flatten();
+            return corners.map(|i| (to[i], from[i])).collect();
+        }
         let (x0, y0, x1, y1) = bounds(&to);
         let side = f64::from((x1 - x0).max(y1 - y0)) / PIECES;
         let mut small = Vec::new();
@@ -210,7 +214,7 @@ impl Slice {
             });
         };
         let inputs = shape.inputs();
-        if !alike(&inputs, &shape.outputs()) {
+        if !alike(&inputs, &shape.outputs(), NEAR) {
             return None;
         }
         let boxed = |points: &[Point]| -> Vec<Point> {
@@ -246,7 +250,10 @@ impl Slice {
                 .collect();
             points.len() == drawn.len()
                 && shape.points.iter().all(|p| p.curved == (kind == round))
-                && boxed(&points).iter().zip(&drawn).all(|(a, b)| near(*a, *b))
+                && boxed(&points)
+                    .iter()
+                    .zip(&drawn)
+                    .all(|(a, b)| near(*a, *b, NEAR))
         })
     }
 
@@ -333,12 +340,16 @@ impl Slice {
 }
 
 /// Closer than a few pixels of a picture tell apart.
-fn near(a: Point, b: Point) -> bool {
-    (a.x - b.x).abs() < 2e-3 && (a.y - b.y).abs() < 2e-3
+const NEAR: f32 = 2e-3;
+/// Closer than what shows on a picture: a part of a pixel.
+const EXACT: f32 = 1e-4;
+
+fn near(a: Point, b: Point, within: f32) -> bool {
+    (a.x - b.x).abs() < within && (a.y - b.y).abs() < within
 }
 
-/// Whether the outline `to` is `from` moved, sized, turned or leaned as a whole.
-fn alike(from: &[Point], to: &[Point]) -> bool {
+/// Whether the outline `to` is `from` moved, sized, turned or leaned as a whole, give or take `within`.
+fn alike(from: &[Point], to: &[Point], within: f32) -> bool {
     let n = from.len();
     let middle = n / 3;
     let (o, p) = (wide(from[0]), wide(to[0]));
@@ -352,7 +363,7 @@ fn alike(from: &[Point], to: &[Point]) -> bool {
             x: (p.0 + s * c.0 + t * d.0) as f32,
             y: (p.1 + s * c.1 + t * d.1) as f32,
         };
-        near(at, *to)
+        near(at, *to, within)
     })
 }
 
@@ -701,7 +712,8 @@ mod tests {
             let drawn = shape.triangles();
             let covered = area(&drawn, |v| v.0);
             assert!((covered - round.abs() / 2.0).abs() < 1e-4, "{kind:?}");
-            assert!(drawn.len() / 3 < 3000, "{kind:?}: {}", drawn.len() / 3);
+            // The picture bends nowhere, so no triangle is cut smaller.
+            assert_eq!(drawn.len() / 3, n - 2, "{kind:?}");
             // Where nothing was moved, each place shows its own part of the picture.
             for (at, of) in drawn {
                 assert!(near(on_picture(slice.input, 0.0, ASPECT, of), at));
@@ -717,6 +729,7 @@ mod tests {
         slice.set_output_points(&points).unwrap();
         let shape = slice.shape.as_ref().unwrap();
         let drawn = shape.triangles();
+        assert!((500..9000).contains(&drawn.len()), "{}", drawn.len());
         let top = drawn.iter().find(|(at, _)| near(*at, points[0])).unwrap();
         assert!(near(top.1, shape.points[0].input));
         assert!(

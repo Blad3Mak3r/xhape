@@ -147,21 +147,24 @@ pub(super) fn diagonal_weights(p: &[[f32; 2]; 4]) -> [f32; 4] {
 }
 
 pub(super) fn vertex_bytes(vertices: &[Vertex]) -> Vec<u8> {
-    vertices
-        .iter()
-        .flat_map(|v| {
-            v.pos
-                .iter()
-                .chain(&v.uvq)
-                .chain(&v.local)
-                .chain(&v.soft)
-                .chain([&v.gamma])
-                .chain(&v.place)
-                .chain([&v.opacity, &v.shading, &v.fx])
-                .chain(&v.crop)
-                .flat_map(|f| f.to_ne_bytes())
-        })
-        .collect()
+    let mut bytes = Vec::with_capacity(vertices.len() * VERTEX_SIZE as usize);
+    for v in vertices {
+        for part in [
+            &v.pos[..],
+            &v.uvq,
+            &v.local,
+            &v.soft,
+            &[v.gamma],
+            &v.place,
+            &[v.opacity, v.shading, v.fx],
+            &v.crop,
+        ] {
+            for f in part {
+                bytes.extend_from_slice(&f.to_ne_bytes());
+            }
+        }
+    }
+    bytes
 }
 
 pub(super) fn effect_bytes(effects: &[[f32; effects::FX_FLOATS]]) -> Vec<u8> {

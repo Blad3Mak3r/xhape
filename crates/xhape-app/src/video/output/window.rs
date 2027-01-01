@@ -310,6 +310,7 @@ impl VideoOutput {
             enabled: true,
             timeline: None,
             quads: Vec::new(),
+            cuts: Cuts::default(),
             outlines: Vec::new(),
             slice_sources: Default::default(),
             masks: Vec::new(),

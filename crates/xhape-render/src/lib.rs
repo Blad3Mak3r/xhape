@@ -179,6 +179,13 @@ struct Staged<'a> {
     program: std::ops::Range<u32>,
 }
 
+/// The quads the vertices in [`Screen::quads`] draw, which routes were drawn then, and the runs they make.
+struct Kept {
+    quads: Vec<Quad>,
+    routes: Vec<bool>,
+    placed: Placed,
+}
+
 /// The vertices of the quads, one run for each stretch of quads with the same source.
 type Placed = Vec<(Option<usize>, std::ops::Range<u32>)>;
 
@@ -246,6 +253,8 @@ pub struct Screen {
     vertices: wgpu::Buffer,
     /// The vertices of the quads the composition is drawn through.
     quads: wgpu::Buffer,
+    /// What those vertices are of, so that they are only made again when it changes.
+    placed: Option<Kept>,
     masks: wgpu::Buffer,
     /// The masks, with no effects: what the composition is drawn with.
     window_group: wgpu::BindGroup,
@@ -948,6 +957,7 @@ impl Screen {
             present,
             vertices,
             quads,
+            placed: None,
             masks,
             window_group,
             effects,
@@ -1428,6 +1438,14 @@ impl Screen {
         let slanted = quads.iter().any(|quad| smooth::slanted(quad, target));
         self.prepare_smooth(slanted, target);
         let routes = &from.unwrap_or(self).routes;
+        let drawn = || routes.iter().map(Option::is_some);
+        if let Some(kept) = &self.placed
+            && kept.quads == quads
+            && kept.routes.iter().copied().eq(drawn())
+        {
+            return kept.placed.clone();
+        }
+        let kept_routes = drawn().collect();
         let mut data: Vec<Vertex> = Vec::new();
         let mut placed = Placed::new();
         for quad in quads {
@@ -1446,6 +1464,11 @@ impl Screen {
             }
         }
         fill_vertices(&self.device, &self.queue, &mut self.quads, &data);
+        self.placed = Some(Kept {
+            quads: quads.to_vec(),
+            routes: kept_routes,
+            placed: placed.clone(),
+        });
         placed
     }
 
