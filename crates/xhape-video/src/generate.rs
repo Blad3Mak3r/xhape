@@ -1,18 +1,20 @@
 //! The pictures of the VJ grid's generators, made on the CPU. They are small and stretched over the
 //! composition when drawn, so making one costs little; a picture that does not change keeps its
-//! index, so the screens upload it once.
+//! index, so the screens upload it once. Those that draw slices only say what to draw, and the GPU draws it at
+//! the composition's size ([`Strokes`]).
 
 use std::collections::hash_map::DefaultHasher;
-use std::f32::consts::PI;
 use std::hash::{Hash, Hasher};
-use std::sync::LazyLock;
+use std::sync::{Arc, LazyLock};
 use std::time::Duration;
 
 use xhape_project::generator::{
     ChaserOrder, ChaserPattern, Clocks, Generator, OutlineMotion, OutlinePosition, OutlineScope,
     TextAlign, rgb,
 };
-use xhape_project::mapping::{OutlineInput, Rect};
+use xhape_project::mapping::OutlineInput;
+
+use xhape_core::strokes::{Place, Stroke, Strokes, Sweep};
 use xhape_project::vj_modulation::Sound;
 
 use crate::decode::Frame;
@@ -44,6 +46,10 @@ const BARS: [[u8; 3]; 7] = [
 
 /// The widest a text block's picture is made: a larger composition gets the same picture, stretched.
 const TEXT_WIDTH: u32 = 1920;
+/// The longest side of a picture of slices, which every GPU Xhape runs on can draw.
+const LARGEST: u32 = 8192;
+/// How many pictures a pass of a moving outline has: under a pixel apart round a whole 4K composition.
+const STEPS: f64 = 16384.0;
 
 /// When a generator's picture is wanted.
 #[derive(Debug, Clone, Copy)]
@@ -110,7 +116,9 @@ pub fn index(generator: &Generator, moment: Moment<'_>) -> Option<u64> {
     phase.hash(&mut hash);
     if let Generator::Outline { slices, .. } = generator {
         // The slices it draws and the shape it draws them to.
-        format!("{:?}", chosen(slices, moment.outlines).collect::<Vec<_>>()).hash(&mut hash);
+        for slice in chosen(slices, moment.outlines) {
+            hash_slice(slice, &mut hash);
+        }
         moment.size.hash(&mut hash);
         if let Generator::Outline {
             motion,
@@ -120,8 +128,8 @@ pub fn index(generator: &Generator, moment: Moment<'_>) -> Option<u64> {
         } = generator
             && (*motion != OutlineMotion::Static || *scope != OutlineScope::Together)
         {
-            // It moves: a new picture for every 1/1024 of a pass.
-            ((progress(*cycle, moment.beats) * 1024.0) as u64).hash(&mut hash);
+            // It moves.
+            ((progress(*cycle, moment.beats) * STEPS) as u64).hash(&mut hash);
         }
     }
     if matches!(generator, Generator::Chaser { .. }) {
@@ -131,7 +139,10 @@ pub fn index(generator: &Generator, moment: Moment<'_>) -> Option<u64> {
         if lit.is_empty() {
             return None;
         }
-        format!("{lit:?}").hash(&mut hash);
+        for (slice, level) in lit {
+            hash_slice(slice, &mut hash);
+            level.hash(&mut hash);
+        }
         moment.size.hash(&mut hash);
     }
     if matches!(generator, Generator::Text { .. }) {
@@ -233,6 +244,7 @@ pub fn picture(generator: &Generator, index: u64, moment: Moment<'_>) -> Frame {
     Frame {
         texture: None,
         shared: None,
+        strokes: None,
         index,
         width,
         height,
@@ -324,6 +336,7 @@ fn text(generator: &Generator, index: u64, moment: Moment<'_>) -> Frame {
     Frame {
         texture: None,
         shared: None,
+        strokes: None,
         index,
         width,
         height,
@@ -349,6 +362,17 @@ fn chosen<'a>(
         .filter(|slice| ids.is_empty() || ids.contains(&slice.id))
 }
 
+fn hash_slice(slice: &OutlineInput, hash: &mut DefaultHasher) {
+    slice.id.hash(hash);
+    let r = slice.input;
+    for v in [r.x, r.y, r.width, r.height, slice.rotation] {
+        v.to_bits().hash(hash);
+    }
+    for p in &slice.shape {
+        (p.x.to_bits(), p.y.to_bits()).hash(hash);
+    }
+}
+
 /// Whether `motion` runs a part round the perimeter, not a band across the slice.
 fn sweep_free(motion: OutlineMotion) -> bool {
     matches!(
@@ -368,7 +392,7 @@ fn progress(cycle: f32, beats: f64) -> f64 {
 
 /// The slices a chaser has lit at `moment` and how brightly (1 to 255), in the order it chases
 /// them; empty for another generator and when nothing is lit.
-fn chase(generator: &Generator, moment: Moment<'_>) -> Vec<(Rect, f32, u8)> {
+fn chase<'a>(generator: &'a Generator, moment: Moment<'a>) -> Vec<(&'a OutlineInput, u8)> {
     let Generator::Chaser {
         beats,
         flash,
@@ -382,10 +406,11 @@ fn chase(generator: &Generator, moment: Moment<'_>) -> Vec<(Rect, f32, u8)> {
     else {
         return Vec::new();
     };
-    let mut rects: Vec<(Rect, f32)> = chosen(slices, moment.outlines)
-        .map(|slice| (slice.input, slice.rotation))
-        .collect();
-    let centre = |(r, _): &(Rect, f32)| (r.x + r.width / 2.0, r.y + r.height / 2.0);
+    let mut rects: Vec<&OutlineInput> = chosen(slices, moment.outlines).collect();
+    let centre = |slice: &OutlineInput| {
+        let r = slice.input;
+        (r.x + r.width / 2.0, r.y + r.height / 2.0)
+    };
     match order {
         ChaserOrder::List => {}
         ChaserOrder::LeftToRight => rects.sort_by(|a, b| {
@@ -423,9 +448,9 @@ fn chase(generator: &Generator, moment: Moment<'_>) -> Vec<(Rect, f32, u8)> {
     rects
         .into_iter()
         .zip(level)
-        .filter_map(|((rect, turn), l)| {
+        .filter_map(|(slice, l)| {
             let l = (l * 255.0).round() as u8;
-            (l > 0).then_some((rect, turn, l))
+            (l > 0).then_some((slice, l))
         })
         .collect()
 }
@@ -478,60 +503,7 @@ fn slices_at(pattern: ChaserPattern, step: u64, n: usize) -> Vec<usize> {
     vec![one]
 }
 
-/// A chaser's picture: the shape of the composition, with each lit slice's rectangle in `colour`
-/// at its brightness over a clear background. Where slices overlap, the brighter shows.
-fn chaser(colour: &str, lit: &[(Rect, f32, u8)], index: u64, moment: Moment<'_>) -> Frame {
-    let (width, height) = picture_size(moment.size);
-    let mut alpha = vec![0u8; width as usize * height as usize];
-    // How much of the pixel from `at` to `at + 1` lies inside `from..to`.
-    let cover = |at: u32, from: f32, to: f32| {
-        ((at as f32 + 1.0).min(to) - (at as f32).max(from)).clamp(0.0, 1.0)
-    };
-    for &(rect, turn, level) in lit {
-        let (x0, y0) = (rect.x * width as f32, rect.y * height as f32);
-        let (x1, y1) = (
-            x0 + rect.width * width as f32,
-            y0 + rect.height * height as f32,
-        );
-        let to = |v: f32, max: u32| v.clamp(0.0, max as f32) as u32;
-        if turn != 0.0 {
-            // Each pixel's middle taken back into the upright rectangle, with a pixel of smoothing.
-            let turned = Turned::new(&rect, turn, (width, height));
-            let (ya, yb, xa, xb) = turned.reach(1.0, (width, height));
-            let (hx, hy) = turned.half;
-            for y in ya..yb {
-                for x in xa..xb {
-                    let (u, v) = turned.local(x as f32 + 0.5, y as f32 + 0.5);
-                    let c = (hx - u.abs() + 0.5).clamp(0.0, 1.0)
-                        * (hy - v.abs() + 0.5).clamp(0.0, 1.0)
-                        * f32::from(level);
-                    let at = &mut alpha[y as usize * width as usize + x as usize];
-                    *at = (*at).max(c.round() as u8);
-                }
-            }
-            continue;
-        }
-        for y in to(y0.floor(), height)..to(y1.ceil(), height) {
-            let row = cover(y, y0, y1) * f32::from(level);
-            for x in to(x0.floor(), width)..to(x1.ceil(), width) {
-                let at = &mut alpha[y as usize * width as usize + x as usize];
-                *at = (*at).max((row * cover(x, x0, x1)).round() as u8);
-            }
-        }
-    }
-    let [r, g, b] = rgb(colour).unwrap_or([255, 255, 255]);
-    Frame {
-        texture: None,
-        shared: None,
-        index,
-        width,
-        height,
-        rgba: alpha.iter().flat_map(|&a| [r, g, b, a]).collect(),
-        alpha: true,
-    }
-}
-
-/// The size of the picture of a generator that is drawn to the shape of the composition.
+/// The size of the picture of a generator that is drawn on the CPU to the shape of the composition.
 fn picture_size((full_w, full_h): (u32, u32)) -> (u32, u32) {
     let (full_w, full_h) = (full_w.max(1), full_h.max(1));
     let width = full_w.min(TEXT_WIDTH);
@@ -541,82 +513,70 @@ fn picture_size((full_w, full_h): (u32, u32)) -> (u32, u32) {
     )
 }
 
-/// A slice's part of the picture, in its pixels: its middle, its half sides and how it is turned.
-struct Turned {
-    middle: (f32, f32),
-    half: (f32, f32),
-    /// The sine and cosine of its clockwise turn.
-    turn: (f32, f32),
+/// The picture of the slices a chaser has lit, each in `colour` at its brightness over a clear background.
+fn chaser(colour: &str, lit: &[(&OutlineInput, u8)], index: u64, moment: Moment<'_>) -> Frame {
+    let mut strokes = strokes(colour, moment.size);
+    for &(slice, level) in lit {
+        let stroke = Stroke {
+            band: None,
+            radius: 0.0,
+            fill: f32::from(level) / 255.0,
+            length: 1.0,
+            arcs: Vec::new(),
+            sweeps: Vec::new(),
+        };
+        add(&mut strokes, slice, stroke);
+    }
+    stroked(strokes, index)
 }
 
-impl Turned {
-    fn new(rect: &Rect, degrees: f32, (w, h): (u32, u32)) -> Self {
-        let (w, h) = (w as f32, h as f32);
-        Self {
-            middle: (
-                (rect.x + rect.width / 2.0) * w,
-                (rect.y + rect.height / 2.0) * h,
-            ),
-            half: (rect.width * w / 2.0, rect.height * h / 2.0),
-            turn: if degrees == 0.0 {
-                (0.0, 1.0)
-            } else {
-                degrees.to_radians().sin_cos()
-            },
-        }
-    }
-
-    /// The point `(x, y)` of the picture from the middle, along the slice's own sides.
-    fn local(&self, x: f32, y: f32) -> (f32, f32) {
-        let (dx, dy) = (x - self.middle.0, y - self.middle.1);
-        let (sin, cos) = self.turn;
-        (dx * cos + dy * sin, -dx * sin + dy * cos)
-    }
-
-    /// The rows and columns (`y` from, to, `x` from, to) that what reaches `out` pixels past the
-    /// edges can touch, inside a picture of `w` by `h`.
-    fn reach(&self, out: f32, (w, h): (u32, u32)) -> (u32, u32, u32, u32) {
-        let (sin, cos) = (self.turn.0.abs(), self.turn.1.abs());
-        let (hx, hy) = (self.half.0 + out, self.half.1 + out);
-        let (ex, ey) = (hx * cos + hy * sin, hx * sin + hy * cos);
-        let clamp = |v: f32, max: u32| v.clamp(0.0, max as f32) as u32;
-        (
-            clamp((self.middle.1 - ey).floor(), h),
-            clamp((self.middle.1 + ey).ceil(), h),
-            clamp((self.middle.0 - ex).floor(), w),
-            clamp((self.middle.0 + ex).ceil(), w),
-        )
-    }
+/// An empty picture to draw slices on: the composition's size, or its shape when it is larger than a GPU may take.
+fn strokes(colour: &str, size: (u32, u32)) -> Strokes {
+    let (w, h) = (size.0.max(1), size.1.max(1));
+    let side = w.max(h);
+    let fit =
+        |v: u32| (u64::from(v) * u64::from(side.min(LARGEST)) / u64::from(side)).max(1) as u32;
+    Strokes::new(rgb(colour).unwrap_or([255, 255, 255]), (fit(w), fit(h)))
 }
 
-/// How an outline is drawn, in the pixels of its picture.
-struct Stroke {
-    /// Where the line is, as distances from the edge of the slice, negative inside.
-    band: (f32, f32),
-    radius: f32,
-    fill: f32,
-    /// How much is drawn: the share of the perimeter, or of the slice for a sweep.
-    length: f32,
-    /// The parts of the perimeter drawn, as where each starts and how long it is, in fractions of
-    /// it, clockwise from the start; a part may start before 0 or past 1 and wraps.
-    arcs: Vec<(f32, f32)>,
-    /// The bands that sweep across the slice instead, if they do.
-    sweeps: Vec<Sweep>,
+/// Draws `slice` on `strokes`.
+fn add(strokes: &mut Strokes, slice: &OutlineInput, stroke: Stroke) {
+    let (w, h) = strokes.size();
+    let (w, h, rect) = (w as f32, h as f32, slice.input);
+    let place = Place {
+        middle: (
+            (rect.x + rect.width / 2.0) * w,
+            (rect.y + rect.height / 2.0) * h,
+        ),
+        half: (rect.width * w / 2.0, rect.height * h / 2.0),
+        turn: if slice.rotation == 0.0 {
+            (0.0, 1.0)
+        } else {
+            slice.rotation.to_radians().sin_cos()
+        },
+    };
+    let shape: Vec<_> = slice.shape.iter().map(|p| (p.x, p.y)).collect();
+    strokes.add(place, &shape, stroke);
 }
 
-/// A band of an outline that sweeps across each slice.
-#[derive(Clone, Copy)]
-struct Sweep {
-    vertical: bool,
-    reverse: bool,
-    /// Where the band starts, as a fraction of the slice; it is `Stroke::length` long.
-    start: f32,
+/// The picture of `strokes`, which the GPU draws.
+fn stroked(strokes: Strokes, index: u64) -> Frame {
+    let (width, height) = strokes.size();
+    Frame {
+        texture: None,
+        shared: None,
+        strokes: Some(Arc::new(strokes)),
+        index,
+        width,
+        height,
+        rgba: Arc::default(),
+        alpha: true,
+    }
 }
 
 /// An outline's picture: the shape of the composition, with the line over a clear background.
 fn outline(generator: &Generator, index: u64, moment: Moment<'_>) -> Frame {
     let full_w = moment.size.0.max(1);
-    let (width, height) = picture_size(moment.size);
     let Generator::Outline {
         colour,
         line_width,
@@ -678,172 +638,30 @@ fn outline(generator: &Generator, index: u64, moment: Moment<'_>) -> Frame {
         }
     }
     // The line's size is in pixels of the composition; the picture may be smaller.
-    let scale = width as f32 / full_w as f32;
+    let mut picture = strokes(colour, moment.size);
+    let scale = picture.size().0 as f32 / full_w as f32;
     let line = line_width * scale;
     let stroke = Stroke {
-        band: match position {
+        band: Some(match position {
             OutlinePosition::Inside => (-line, 0.0),
             OutlinePosition::Center => (-line / 2.0, line / 2.0),
             OutlinePosition::Outside => (0.0, line),
-        },
+        }),
         radius: radius * scale,
         fill: *fill,
         length,
         arcs,
         sweeps,
     };
-    let mut alpha = vec![0u8; width as usize * height as usize];
     let mut rects: Vec<&OutlineInput> = chosen(slices, moment.outlines).collect();
     if *scope == OutlineScope::Chase && !rects.is_empty() {
         // One slice at a time, each for a pass.
         rects = vec![rects[passes.floor() as usize % rects.len()]];
     }
     for slice in rects {
-        stroke.draw(
-            &mut alpha,
-            (width, height),
-            &Turned::new(&slice.input, slice.rotation, (width, height)),
-        );
+        add(&mut picture, slice, stroke.clone());
     }
-    let [r, g, b] = rgb(colour).unwrap_or([255, 255, 255]);
-    Frame {
-        texture: None,
-        shared: None,
-        index,
-        width,
-        height,
-        rgba: alpha.iter().flat_map(|&a| [r, g, b, a]).collect(),
-        alpha: true,
-    }
-}
-
-impl Stroke {
-    /// Draws the outline of `rect` (fractions of the picture) into `alpha`, keeping the most
-    /// opaque of what is there and what it draws.
-    fn draw(&self, alpha: &mut [u8], (w, h): (u32, u32), slice: &Turned) {
-        let (hx, hy) = slice.half;
-        if !(hx > 0.0 && hy > 0.0) || self.length <= 0.0 {
-            return;
-        }
-        let (cx, cy) = slice.middle;
-        let (x0, x1) = (cx - hx, cx + hx);
-        let r = self.radius.min(hx).min(hy).max(0.0);
-        // How far the line and its smoothing reach out of the edge and into the slice.
-        let out = self.band.1.max(0.0) + 1.0;
-        let inn = (-self.band.0).max(0.0) + 1.0;
-        let cut = self.sweeps.is_empty() && self.length < 1.0;
-        let perimeter = 2.0 * ((hx - r) * 2.0 + (hy - r) * 2.0) + 2.0 * PI * r;
-        let (ya, yb, xa, xb) = slice.reach(out, (w, h));
-        let upright = slice.turn == (0.0, 1.0);
-        for y in ya..yb {
-            let py = y as f32 + 0.5;
-            // Rows along the straight sides, with no fill, have nothing between the two lines.
-            let gap = (upright && self.fill <= 0.0 && (py - cy).abs() <= hy - r - inn)
-                .then_some((x0 + inn, x1 - inn));
-            let mut x = xa;
-            while x < xb {
-                let px = x as f32 + 0.5;
-                if let Some((from, to)) = gap
-                    && px > from
-                    && px < to
-                {
-                    x = to.ceil() as u32;
-                    continue;
-                }
-                // Where the pixel is from the slice's middle, along its own sides.
-                let (u, v) = slice.local(px, py);
-                let (qx, qy) = (u.abs() - (hx - r), v.abs() - (hy - r));
-                let d = qx.max(0.0).hypot(qy.max(0.0)) + qx.max(qy).min(0.0) - r;
-                let mut line = (self.band.1 - d + 0.5).clamp(0.0, 1.0)
-                    * (d - self.band.0 + 0.5).clamp(0.0, 1.0);
-                if cut && line > 0.0 {
-                    let along = perimeter_at(u, v, (hx, hy), r) / perimeter;
-                    line *= self
-                        .arcs
-                        .iter()
-                        .map(|&(start, length)| {
-                            let past = (along - start).rem_euclid(1.0) * perimeter;
-                            (past + 0.5).clamp(0.0, 1.0)
-                                * (length * perimeter - past + 0.5).clamp(0.0, 1.0)
-                        })
-                        .fold(0.0, f32::max);
-                }
-                let mut cover = line.max((0.5 - d).clamp(0.0, 1.0) * self.fill);
-                if !self.sweeps.is_empty() {
-                    cover *= self
-                        .sweeps
-                        .iter()
-                        .map(|sweep| {
-                            let (from, size, at) = if sweep.vertical {
-                                (-hy, 2.0 * hy, v)
-                            } else {
-                                (-hx, 2.0 * hx, u)
-                            };
-                            let mut c = (at - from) / size;
-                            if sweep.reverse {
-                                c = 1.0 - c;
-                            }
-                            ((c - sweep.start) * size + 0.5).clamp(0.0, 1.0)
-                                * ((sweep.start + self.length - c) * size + 0.5).clamp(0.0, 1.0)
-                        })
-                        .fold(0.0, f32::max);
-                }
-                let at = &mut alpha[y as usize * w as usize + x as usize];
-                *at = (*at).max((cover * 255.0).round() as u8);
-                x += 1;
-            }
-        }
-    }
-}
-
-/// How far along the perimeter of a rounded rectangle of half sizes `half` and corner radius `r`
-/// the point nearest to `(u, v)` is, from the middle of the slice: clockwise from where the top
-/// edge starts, which is the top left corner when it is sharp.
-fn perimeter_at(u: f32, v: f32, (hx, hy): (f32, f32), r: f32) -> f32 {
-    let (a, b) = (hx - r, hy - r);
-    let (straight_x, straight_y) = (2.0 * a, 2.0 * b);
-    let arc = PI * r / 2.0;
-    let (dx, dy) = (u.abs() - a, v.abs() - b);
-    // Where each side and corner starts: top, top right, right, bottom right, bottom, bottom
-    // left, left and top left.
-    let start = [
-        0.0,
-        straight_x,
-        straight_x + arc,
-        straight_x + arc + straight_y,
-        straight_x + 2.0 * arc + straight_y,
-        2.0 * straight_x + 2.0 * arc + straight_y,
-        2.0 * straight_x + 3.0 * arc + straight_y,
-        2.0 * straight_x + 3.0 * arc + 2.0 * straight_y,
-    ];
-    if dx > 0.0 && dy > 0.0 {
-        let (from_vertical, from_horizontal) = (r * dx.atan2(dy), r * dy.atan2(dx));
-        return match (u > 0.0, v > 0.0) {
-            (true, false) => start[1] + from_vertical,
-            (true, true) => start[3] + from_horizontal,
-            (false, true) => start[5] + from_vertical,
-            (false, false) => start[7] + from_horizontal,
-        };
-    }
-    let on_vertical_side = if dx > 0.0 {
-        true
-    } else if dy > 0.0 {
-        false
-    } else {
-        // Inside the straight parts: the nearer side.
-        hx - u.abs() < hy - v.abs()
-    };
-    if on_vertical_side {
-        if u > 0.0 {
-            start[2] + (v + b).clamp(0.0, straight_y)
-        } else {
-            start[6] + (b - v).clamp(0.0, straight_y)
-        }
-    } else if v < 0.0 {
-        start[0] + (u + a).clamp(0.0, straight_x)
-    } else {
-        start[4] + (a - u).clamp(0.0, straight_x)
-    }
+    stroked(picture, index)
 }
 
 /// From `from` to `to` along `angle` degrees over a picture of `size`, as RGB.
@@ -885,6 +703,7 @@ fn noise(colour: [u8; 3], seed: u64, size: (u32, u32)) -> Vec<u8> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use xhape_project::mapping::{Point, Rect};
 
     /// Upright slices, by id and part.
     fn ins(slices: &[(String, Rect)]) -> Vec<OutlineInput> {
@@ -1098,6 +917,12 @@ mod tests {
     }
 
     /// An outline of `json` over one slice, the whole picture or the middle of it, drawn at 160x90.
+    /// A picture of slices as the CPU draws it.
+    fn drawn(frame: Frame) -> Frame {
+        let rgba = frame.rgba().into_owned().into();
+        Frame { rgba, ..frame }
+    }
+
     fn outlined(json: serde_json::Value, slices: &[(String, Rect)]) -> Frame {
         outlined_in(json, &ins(slices))
     }
@@ -1112,7 +937,11 @@ mod tests {
             outlines: slices,
             ..at(0)
         };
-        picture(&generator, index(&generator, moment).unwrap(), moment)
+        drawn(picture(
+            &generator,
+            index(&generator, moment).unwrap(),
+            moment,
+        ))
     }
 
     fn whole() -> Vec<(String, Rect)> {
@@ -1203,7 +1032,11 @@ mod tests {
             beats,
             ..at(0)
         };
-        picture(&generator, index(&generator, moment).unwrap(), moment)
+        drawn(picture(
+            &generator,
+            index(&generator, moment).unwrap(),
+            moment,
+        ))
     }
 
     #[test]
@@ -1377,9 +1210,57 @@ mod tests {
             outlines: &turned,
             ..on_beat(0.0)
         };
-        let lit = picture(&g, index(&g, m).unwrap(), m);
+        let lit = drawn(picture(&g, index(&g, m).unwrap(), m));
         assert_eq!(alpha_at(&lit, 80, 10), 255);
         assert_eq!(alpha_at(&lit, 50, 45), 0);
+    }
+
+    /// A triangle that fills the 160x90 picture: its top at the middle, its base along the bottom.
+    fn triangle() -> Vec<OutlineInput> {
+        let mut slices = ins(&whole());
+        slices[0].shape = [(0.5, 0.0), (1.0, 1.0), (0.0, 1.0)]
+            .map(|(x, y)| Point { x, y })
+            .to_vec();
+        slices
+    }
+
+    #[test]
+    fn an_outline_and_a_chaser_should_follow_a_free_form_slice() {
+        let frame = outlined_in(serde_json::json!({}), &triangle());
+        assert_eq!(alpha_at(&frame, 2, 2), 0, "the corner of the rectangle");
+        assert_eq!(alpha_at(&frame, 80, 50), 0, "the inside");
+        assert_eq!(alpha_at(&frame, 80, 88), 255, "the base");
+        // Half way down the right side, which is at x 120.
+        assert_eq!(alpha_at(&frame, 118, 45), 255);
+        assert_eq!(alpha_at(&frame, 124, 45), 0);
+        let filled = outlined_in(serde_json::json!({ "fill": 1.0 }), &triangle());
+        assert_eq!(alpha_at(&filled, 80, 50), 255);
+        assert_eq!(alpha_at(&filled, 20, 20), 0);
+        let rounded = outlined_in(serde_json::json!({ "radius": 20.0 }), &triangle());
+        assert_eq!(alpha_at(&rounded, 80, 2), 0, "the top is cut");
+        assert_eq!(alpha_at(&rounded, 80, 88), 255);
+        let g = chased(serde_json::json!({ "flash": 1.0 }));
+        let slices = triangle();
+        let m = Moment {
+            outlines: &slices,
+            ..on_beat(0.0)
+        };
+        let lit = drawn(picture(&g, index(&g, m).unwrap(), m));
+        assert_eq!((alpha_at(&lit, 80, 50), alpha_at(&lit, 10, 10)), (255, 0));
+    }
+
+    #[test]
+    fn a_part_of_a_free_form_outline_should_run_clockwise_from_its_first_point() {
+        let part = serde_json::json!({ "length": 0.25, "lineWidth": 3.0 });
+        let mut slices = triangle();
+        for _ in 0..2 {
+            let frame = outlined_in(part.clone(), &slices);
+            assert_eq!(alpha_at(&frame, 98, 22), 255, "down the right side");
+            assert_eq!(alpha_at(&frame, 61, 22), 0, "not the left one");
+            assert_eq!(alpha_at(&frame, 80, 88), 0, "nor the base");
+            // The same when its points go the other way round.
+            slices[0].shape[1..].reverse();
+        }
     }
 
     #[test]
@@ -1430,10 +1311,9 @@ mod tests {
             outlines: &all,
             ..on_beat(beats)
         };
-        let ids = |rect: &Rect| slices.iter().find(|(_, r)| r == rect).unwrap().0.clone();
         chase(generator, moment)
             .iter()
-            .map(|(rect, _, level)| (ids(rect), *level))
+            .map(|(slice, level)| (slice.id.clone(), *level))
             .collect()
     }
 
@@ -1601,7 +1481,7 @@ mod tests {
             outlines: &slices,
             ..on_beat(beats)
         };
-        let frame = picture(&g, index(&g, at(1.0)).unwrap(), at(1.0));
+        let frame = drawn(picture(&g, index(&g, at(1.0)).unwrap(), at(1.0)));
         assert_eq!((frame.width, frame.height, frame.alpha), (160, 90, true));
         assert_eq!(frame.rgba[..3], [255, 128, 0]);
         assert_eq!(alpha_at(&frame, 120, 45), 255, "slice b");
@@ -1623,7 +1503,7 @@ mod tests {
             outlines: &part,
             ..on_beat(0.0)
         };
-        let edge = picture(&g, index(&g, m).unwrap(), m);
+        let edge = drawn(picture(&g, index(&g, m).unwrap(), m));
         assert_eq!((alpha_at(&edge, 79, 5), alpha_at(&edge, 80, 5)), (255, 64));
     }
 }

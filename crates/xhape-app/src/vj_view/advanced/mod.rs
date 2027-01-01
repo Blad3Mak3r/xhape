@@ -13,6 +13,7 @@ use crate::video::VideoOutputStatus;
 pub mod canvas;
 pub mod fixture;
 pub mod gesture;
+pub mod points;
 pub mod props;
 pub mod select;
 pub mod tools;
@@ -21,6 +22,7 @@ pub mod words;
 
 pub use canvas::{Canvas, Handle, Hit};
 use gesture::{Draft, Gesture};
+pub use points::Pointer;
 pub use props::{Added, After, Body, Context, Key, LibraryOp, Outcome, Request, Row, images, rows};
 pub use select::{Kind, Selection, Surface};
 pub use tools::{Mode, Number, Stage, Switch, Tools};
@@ -158,6 +160,8 @@ impl Advanced {
                 .slices
                 .iter()
                 .find(|x| x.id == s.id)
+                // On the picture only a shape has points to pick.
+                .filter(|slice| stage != Stage::Input || slice.shape.is_some())
                 .map_or(0, |slice| slice.output_points().len()),
             None => 0,
         };
@@ -423,7 +427,8 @@ impl Advanced {
             return false;
         };
         let transform = gesture.transform(at, &self.tools, alt, (size.width, size.height));
-        self.draft = transform.and_then(|t| Draft::of(screen, &t));
+        self.draft =
+            transform.and_then(|t| Draft::of(screen, &t, size.width / size.height.max(1.0)));
         true
     }
 

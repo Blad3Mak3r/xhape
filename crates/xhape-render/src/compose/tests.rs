@@ -131,7 +131,7 @@ fn a_composition_with_effects_should_draw_on_a_real_device() {
         effects: [&effects; 2],
     };
     let mut compose = Compose::new(&device, format, &shared, |format, paint| {
-        picture_pipeline(&device, &shader, &pipeline_layout, format, paint)
+        picture_pipeline(&device, &shader, &pipeline_layout, format, paint, 1)
     });
 
     // One white pixel as a picture, in the middle of the composition.

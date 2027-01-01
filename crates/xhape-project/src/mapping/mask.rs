@@ -1,9 +1,15 @@
 //! Masks: shapes of a screen blacked out, or everything but them.
 
+use std::iter::successors;
+
 use serde::{Deserialize, Serialize};
 
+use super::shape::flatten;
 use super::*;
 use crate::{ProjectError, Result};
+
+/// Where a point can be added along a line: two in the same place would say nothing of the curve's direction.
+pub(super) const ALONG: std::ops::RangeInclusive<f32> = 0.01..=0.99;
 
 /// A shape on a screen that hides the picture inside it, or outside it when `invert`: a pillar,
 /// a door, or everything around an odd-shaped surface.
@@ -22,6 +28,9 @@ pub struct Mask {
     /// is four points.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub smooth: bool,
+    /// Which points were added to the curve, and where along it; empty when none was.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub added: Vec<f32>,
 }
 
 impl Mask {
@@ -29,35 +38,184 @@ impl Mask {
     /// flattened into at most [`MAX_MASK_POINTS`] points. Each point's handles lie along the line between its
     /// neighbours, so four points on a circle or an ellipse give that circle or ellipse.
     pub fn outline(&self) -> Vec<Point> {
-        let n = self.points.len();
-        if !self.smooth || n < 3 {
-            return self.points.clone();
-        }
-        // 0.5523 is the handle of a quarter circle; the neighbours of a point span two quarters.
-        let handle = 0.552_284_8 / 2.0;
-        let steps = (MAX_MASK_POINTS / n).clamp(1, 16);
-        let tangent = |i: usize| {
-            let (a, b) = (self.points[(i + n - 1) % n], self.points[(i + 1) % n]);
-            ((b.x - a.x) * handle, (b.y - a.y) * handle)
-        };
-        let mut outline = Vec::with_capacity(n * steps);
-        for i in 0..n {
-            let (a, b) = (self.points[i], self.points[(i + 1) % n]);
-            let (ta, tb) = (tangent(i), tangent((i + 1) % n));
-            let c1 = (a.x + ta.0, a.y + ta.1);
-            let c2 = (b.x - tb.0, b.y - tb.1);
-            for s in 0..steps {
-                let t = s as f32 / steps as f32;
-                let u = 1.0 - t;
-                let (w0, w1, w2, w3) = (u * u * u, 3.0 * u * u * t, 3.0 * u * t * t, t * t * t);
-                outline.push(Point {
-                    x: w0 * a.x + w1 * c1.0 + w2 * c2.0 + w3 * b.x,
-                    y: w0 * a.y + w1 * c1.1 + w2 * c2.1 + w3 * b.y,
-                });
-            }
-        }
-        outline
+        flatten(&self.points, |_| self.smooth, &self.added, MAX_MASK_POINTS)
     }
+}
+
+/// The place `t` (0 to 1) along the line from point `i` to the next of a closed outline: a curve with a handle at each
+/// end that is `curved`, which lies along the line between that point's neighbours.
+///
+/// `added` says which points were added to a curve: how far along it, 0 to 1, between the two points it ran through, or
+/// 0 for a point of its own. The curve keeps its course there, and the points of its own do not feel the added ones, so
+/// neither adding one nor moving it bends the lines beside it. Empty when there are none.
+pub(super) fn curve_at(
+    points: &[Point],
+    curved: &impl Fn(usize) -> bool,
+    added: &[f32],
+    i: usize,
+    t: f32,
+) -> Point {
+    // 0.5523 is the handle of a quarter circle; the neighbours of a point span two quarters.
+    const HANDLE: f32 = 0.552_284_8 / 2.0;
+    let n = points.len();
+    let (after, before) = (|i: usize| (i + 1) % n, |i: usize| (i + n - 1) % n);
+    let along = |i: usize| added.get(i).copied().unwrap_or(0.0);
+    let own = |i: usize| along(i) == 0.0;
+    let own_after = |i: usize| {
+        successors(Some(after(i)), |&i| Some(after(i)))
+            .take(n)
+            .find(|&i| own(i))
+    };
+    let own_before = |i: usize| {
+        successors(Some(before(i)), |&i| Some(before(i)))
+            .take(n)
+            .find(|&i| own(i))
+    };
+    let handle = |i: usize| match (own_before(i), own_after(i)) {
+        (Some(a), Some(b)) if curved(i) => mix([(points[b], HANDLE), (points[a], -HANDLE)]),
+        _ => Point { x: 0.0, y: 0.0 },
+    };
+    let next = after(i);
+    let from = if own(i) {
+        i
+    } else {
+        own_before(i).unwrap_or(i)
+    };
+    let to = if own(next) {
+        next
+    } else {
+        own_after(i).unwrap_or(next)
+    };
+    let (a, b, ha, hb) = (points[from], points[to], handle(from), handle(to));
+    let curve = [
+        a,
+        mix([(a, 1.0), (ha, 1.0)]),
+        mix([(b, 1.0), (hb, -1.0)]),
+        b,
+    ];
+    if own(i) && own(next) {
+        return bezier(curve, t);
+    }
+    let end = |i: usize| if own(i) { 1.0 } else { along(i) };
+    // How far an added point was moved off the curve.
+    let moved = |i: usize| {
+        if own(i) {
+            Point { x: 0.0, y: 0.0 }
+        } else {
+            mix([(points[i], 1.0), (bezier(curve, along(i)), -1.0)])
+        }
+    };
+    let (start, stop) = (along(i), end(next));
+    let part = stop - start;
+    // The handle of an added point: along the curve there, leaning as the added points beside it were moved.
+    let tangent = |i: usize| {
+        let (at, [c0, c1, c2, c3]) = (along(i), curve);
+        let (u, lean) = (1.0 - at, part / 3.0 / (end(after(i)) - along(before(i))));
+        mix([
+            (c0, -u * u * part),
+            (c1, (u * u - 2.0 * u * at) * part),
+            (c2, (2.0 * u * at - at * at) * part),
+            (c3, at * at * part),
+            (moved(after(i)), lean),
+            (moved(before(i)), -lean),
+        ])
+    };
+    let side = |i: usize, handle: Point| match (own(i), curved(i)) {
+        (true, _) => mix([(handle, part)]),
+        (false, true) => tangent(i),
+        (false, false) => Point { x: 0.0, y: 0.0 },
+    };
+    let (p, q) = (points[i], points[next]);
+    let (c1, c2) = (side(i, ha), side(next, hb));
+    bezier(
+        [
+            p,
+            mix([(p, 1.0), (c1, 1.0)]),
+            mix([(q, 1.0), (c2, -1.0)]),
+            q,
+        ],
+        t,
+    )
+}
+
+fn mix<const N: usize>(parts: [(Point, f32); N]) -> Point {
+    parts
+        .iter()
+        .fold(Point { x: 0.0, y: 0.0 }, |sum, (p, by)| Point {
+            x: sum.x + p.x * by,
+            y: sum.y + p.y * by,
+        })
+}
+
+fn bezier([a, c1, c2, b]: [Point; 4], t: f32) -> Point {
+    let u = 1.0 - t;
+    mix([
+        (a, u * u * u),
+        (c1, 3.0 * u * u * t),
+        (c2, 3.0 * u * t * t),
+        (b, t * t * t),
+    ])
+}
+
+/// Notes in `added` (see [`curve_at`]) a new point of an outline of `n`, `along` the line from point `after`, which was
+/// `bent` or not.
+pub(super) fn note_added(
+    added: &mut Vec<f32>,
+    n: usize,
+    after: usize,
+    along: f32,
+    bent: bool,
+) -> Result<()> {
+    if added.is_empty() && !bent {
+        return Ok(());
+    }
+    added.resize(n, 0.0);
+    let start = added[after];
+    let stop = match added[(after + 1) % n] {
+        0.0 => 1.0,
+        stop => stop,
+    };
+    let at = start + (stop - start) * along;
+    if at <= start || at >= stop {
+        return Err(ProjectError::Invalid("no room for another point".into()));
+    }
+    added.insert(after + 1, at);
+    Ok(())
+}
+
+/// What is left of `added` without the points at `gone`. The points added on both sides of one that is taken away are
+/// on one line from then on.
+pub(super) fn forget_added(added: &mut Vec<f32>, gone: &[usize]) {
+    for at in (0..added.len()).rev().filter(|at| gone.contains(at)) {
+        if added[at] == 0.0 {
+            let n = added.len();
+            let run = |step: usize| {
+                let beside = (1..n).map(move |k| (at + k * step) % n);
+                beside.take_while(|&i| added[i] != 0.0).collect::<Vec<_>>()
+            };
+            let (next, last) = (run(1), run(n - 1));
+            next.into_iter()
+                .for_each(|i| added[i] = 0.5 + added[i] / 2.0);
+            last.into_iter().for_each(|i| added[i] /= 2.0);
+        }
+        added.remove(at);
+    }
+    // Too few points of its own make no curve, and none added needs no note.
+    let own = added.iter().filter(|along| **along == 0.0).count();
+    if own < 3 || own == added.len() {
+        added.clear();
+    }
+}
+
+pub(super) fn valid_added(added: &[f32], points: usize) -> bool {
+    added.is_empty()
+        || added.len() == points
+            && added.iter().all(|along| (0.0..1.0).contains(along))
+            && added.iter().filter(|along| **along == 0.0).count() >= 3
+            && (0..points).all(|i| {
+                let next = added[(i + 1) % points];
+                next == 0.0 || next > added[i]
+            })
 }
 
 #[derive(Debug, Clone, PartialEq, Deserialize)]
@@ -77,15 +235,17 @@ pub enum MaskOp {
         id: String,
         points: Vec<Point>,
     },
-    /// A point halfway between point `after` and the next one.
+    /// A point on the line between point `after` and the next one.
     AddPoint {
         id: String,
         after: usize,
+        /// How far along the line to the next point, 0 to 1.
+        along: f32,
     },
     /// A mask keeps at least three points.
-    RemovePoint {
+    RemovePoints {
         id: String,
-        index: usize,
+        points: Vec<usize>,
     },
     SetInvert {
         id: String,
@@ -113,11 +273,13 @@ pub enum MaskOp {
     },
 }
 
-/// A ready-made outline for a mask.
+/// A ready-made outline for a mask or a slice.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum MaskShape {
     Rectangle,
+    /// As wide as it is high in the screen's pixels, the largest that fits the middle of the box.
+    Square,
     /// Fills the box, so it is a circle only when the box is square on the screen.
     Ellipse,
     /// A true circle: the widest one that fits the box, in the screen's pixels, at its middle.
@@ -131,7 +293,7 @@ pub enum MaskShape {
 }
 
 /// Points in the unit square, in order.
-fn shape_points(shape: MaskShape) -> Vec<(f32, f32)> {
+pub(super) fn shape_points(shape: MaskShape) -> Vec<(f32, f32)> {
     // `n` points on the ellipse that fills the square, the first at the top.
     let ring = |n: usize| -> Vec<(f32, f32)> {
         (0..n)
@@ -142,7 +304,9 @@ fn shape_points(shape: MaskShape) -> Vec<(f32, f32)> {
             .collect()
     };
     match shape {
-        MaskShape::Rectangle => vec![(0.0, 0.0), (1.0, 0.0), (1.0, 1.0), (0.0, 1.0)],
+        MaskShape::Rectangle | MaskShape::Square => {
+            vec![(0.0, 0.0), (1.0, 0.0), (1.0, 1.0), (0.0, 1.0)]
+        }
         // Four points, drawn smooth (see `Mask::outline`).
         MaskShape::Ellipse | MaskShape::Circle => ring(4),
         MaskShape::Triangle => vec![(0.5, 0.0), (1.0, 1.0), (0.0, 1.0)],
@@ -169,6 +333,21 @@ fn bounding_box(points: &[Point]) -> (f32, f32, f32, f32) {
     );
     let (w, h) = ((x1 - x0).max(0.05), (y1 - y0).max(0.05));
     (x0.min(1.0 - w).max(0.0), y0.min(1.0 - h).max(0.0), w, h)
+}
+
+/// The points of an outline but those at `gone`; an outline keeps at least three.
+pub(super) fn without<T: Clone>(points: &[T], gone: &[usize]) -> Result<Vec<T>> {
+    let kept = points.iter().enumerate();
+    let kept: Vec<T> = kept
+        .filter(|(at, _)| !gone.contains(at))
+        .map(|(_, point)| point.clone())
+        .collect();
+    if kept.len() < 3 || gone.iter().any(|&at| at >= points.len()) {
+        return Err(ProjectError::Invalid(
+            "an outline keeps three points".into(),
+        ));
+    }
+    Ok(kept)
 }
 
 /// Applies `op` to a screen's `masks`; `new_id` names a new mask. The caller validates the result.
@@ -208,6 +387,7 @@ pub fn edit_masks(
                 invert: false,
                 hidden: false,
                 smooth: false,
+                added: Vec::new(),
             });
         }
         MaskOp::Remove { id } => {
@@ -227,26 +407,26 @@ pub fn edit_masks(
             }
             masks[at].points = points.into_iter().map(inside).collect();
         }
-        MaskOp::AddPoint { id, after } => {
+        MaskOp::AddPoint { id, after, along } => {
             let at = find(masks, &id)?;
-            let points = &mut masks[at].points;
+            let Mask {
+                points,
+                smooth,
+                added,
+                ..
+            } = &mut masks[at];
             if points.len() >= MAX_MASK_POINTS || after >= points.len() {
                 return Err(ProjectError::Invalid("no room for another point".into()));
             }
-            let (a, b) = (points[after], points[(after + 1) % points.len()]);
-            let middle = Point {
-                x: (a.x + b.x) / 2.0,
-                y: (a.y + b.y) / 2.0,
-            };
-            points.insert(after + 1, middle);
+            let along = finite_or(along, 0.5).clamp(*ALONG.start(), *ALONG.end());
+            let point = inside(curve_at(points, &|_| *smooth, added, after, along));
+            note_added(added, points.len(), after, along, *smooth)?;
+            points.insert(after + 1, point);
         }
-        MaskOp::RemovePoint { id, index } => {
+        MaskOp::RemovePoints { id, points } => {
             let at = find(masks, &id)?;
-            let points = &mut masks[at].points;
-            if points.len() <= 3 || index >= points.len() {
-                return Err(ProjectError::Invalid("a mask keeps three points".into()));
-            }
-            points.remove(index);
+            masks[at].points = without(&masks[at].points, &points)?;
+            forget_added(&mut masks[at].added, &points);
         }
         MaskOp::SetInvert { id, invert } => {
             let at = find(masks, &id)?;
@@ -259,7 +439,10 @@ pub fn edit_masks(
         MaskOp::SetShape { id, shape, size } => {
             let at = find(masks, &id)?;
             let (mut x, mut y, mut w, mut h) = bounding_box(&masks[at].points);
-            if shape == MaskShape::Circle && size.width >= 1.0 && size.height >= 1.0 {
+            if matches!(shape, MaskShape::Circle | MaskShape::Square)
+                && size.width >= 1.0
+                && size.height >= 1.0
+            {
                 // The same number of pixels each way, centred on the box.
                 let side = (w * size.width).min(h * size.height);
                 let (cw, ch) = (side / size.width, side / size.height);
@@ -275,6 +458,7 @@ pub fn edit_masks(
                     })
                 })
                 .collect();
+            masks[at].added.clear();
             masks[at].smooth = matches!(shape, MaskShape::Circle | MaskShape::Ellipse);
         }
         MaskOp::Fill { id } => {
@@ -320,6 +504,9 @@ pub(super) fn validate_masks(masks: &[Mask]) -> Result<()> {
         {
             return invalid("a mask needs 3 to 64 points near the screen");
         }
+        if !valid_added(&mask.added, mask.points.len()) {
+            return invalid("the added points of a mask are wrong");
+        }
     }
     Ok(())
 }
@@ -339,10 +526,12 @@ mod tests {
         let add = MaskOp::AddPoint {
             id: "m".into(),
             after: 3,
+            along: 0.5,
         };
         edit_masks(&mut masks, add, String::new).unwrap();
         // Between the last point and the first: the middle of the left side.
-        assert_eq!(masks[0].points[4], Point { x: 0.4, y: 0.5 });
+        let added = masks[0].points[4];
+        assert!((added.x - 0.4).abs() < 1e-6 && (added.y - 0.5).abs() < 1e-6);
         let mut far = masks[0].points.clone();
         far[0] = Point { x: -3.0, y: 1.5 };
         let set = MaskOp::SetPoints {
@@ -357,15 +546,15 @@ mod tests {
         };
         assert!(edit_masks(&mut masks, fewer, String::new).is_err());
         for _ in 0..2 {
-            let remove = MaskOp::RemovePoint {
+            let remove = MaskOp::RemovePoints {
                 id: "m".into(),
-                index: 0,
+                points: vec![0],
             };
             edit_masks(&mut masks, remove, String::new).unwrap();
         }
-        let last = MaskOp::RemovePoint {
+        let last = MaskOp::RemovePoints {
             id: "m".into(),
-            index: 0,
+            points: vec![0],
         };
         assert!(edit_masks(&mut masks, last, String::new).is_err());
         assert!(validate_masks(&masks).is_ok());
@@ -412,6 +601,7 @@ mod tests {
         edit_masks(&mut masks, MaskOp::Add, || "m".into()).unwrap();
         for shape in [
             MaskShape::Rectangle,
+            MaskShape::Square,
             MaskShape::Ellipse,
             MaskShape::Circle,
             MaskShape::Triangle,
@@ -465,5 +655,97 @@ mod tests {
                 .iter()
                 .all(|p| ((p.x - 0.5).hypot(p.y - 0.5) - radius).abs() < 1e-3)
         );
+    }
+
+    /// Four points of an uneven smooth outline, near an ellipse.
+    fn uneven() -> Mask {
+        Mask {
+            id: "m".into(),
+            name: "Mask 1".into(),
+            points: [(0.5, 0.4), (0.8, 0.45), (0.55, 0.6), (0.2, 0.5)]
+                .map(|(x, y)| Point { x, y })
+                .to_vec(),
+            invert: false,
+            hidden: false,
+            smooth: true,
+            added: Vec::new(),
+        }
+    }
+
+    fn edited(mut mask: Mask, op: MaskOp) -> Mask {
+        let mut masks = vec![mask];
+        edit_masks(&mut masks, op, String::new).unwrap();
+        validate_masks(&masks).unwrap();
+        mask = masks.remove(0);
+        mask
+    }
+
+    fn with_point(mask: Mask, after: usize, along: f32) -> Mask {
+        let id = "m".into();
+        edited(mask, MaskOp::AddPoint { id, after, along })
+    }
+
+    fn line(mask: &Mask, i: usize) -> Vec<Point> {
+        let at = |t: u8| curve_at(&mask.points, &|_| true, &mask.added, i, f32::from(t) / 8.0);
+        (0..=8).map(at).collect()
+    }
+
+    /// How far the outline of `a` is from that of `b` at most.
+    fn apart(a: &Mask, b: &Mask) -> f32 {
+        let of = |mask: &Mask| -> Vec<Point> {
+            let n = mask.points.len();
+            let all = (0..n * 200).map(|k| (k / 200, (k % 200) as f32 / 200.0));
+            all.map(|(i, t)| curve_at(&mask.points, &|_| true, &mask.added, i, t))
+                .collect()
+        };
+        let b = of(b);
+        of(a)
+            .iter()
+            .map(|p| {
+                let far = b.iter().map(|q| (p.x - q.x).hypot(p.y - q.y));
+                far.fold(f32::MAX, f32::min)
+            })
+            .fold(0.0, f32::max)
+    }
+
+    #[test]
+    fn a_point_added_to_a_smooth_line_should_leave_the_outline_as_it_was() {
+        // The places that are compared are up to 0.002 apart.
+        for along in [0.0, 0.05, 0.5, 0.8, 1.0] {
+            for after in 0..4 {
+                let more = with_point(uneven(), after, along);
+                assert!(apart(&more, &uneven()) < 0.0015, "{after} {along}");
+                let (id, points) = ("m".into(), vec![after + 1]);
+                let back = edited(more, MaskOp::RemovePoints { id, points });
+                assert_eq!(back, uneven());
+            }
+        }
+        // And more of them, beside each other and between the last point and the first.
+        let more = [(3, 0.5), (0, 0.3), (0, 0.5), (1, 0.05), (6, 0.7)];
+        let more = more.into_iter().fold(uneven(), |mask, (after, along)| {
+            with_point(mask, after, along)
+        });
+        assert!(apart(&more, &uneven()) < 0.0015);
+        // Without a point of its own, those beside it are all on the line from the one before to the one after.
+        let (id, points) = ("m".into(), vec![4]);
+        let fewer = edited(more, MaskOp::RemovePoints { id, points });
+        assert_eq!(fewer.added.iter().filter(|a| **a == 0.0).count(), 3);
+        let mut wrong = vec![fewer];
+        wrong[0].added.pop();
+        assert!(validate_masks(&wrong).is_err());
+    }
+
+    #[test]
+    fn a_point_added_near_another_should_be_dragged_without_bending_the_lines_beside() {
+        let mut mask = with_point(uneven(), 1, 0.05);
+        let before = [line(&mask, 0), line(&mask, 3), line(&mask, 4)];
+        mask.points[2] = Point { x: 0.5, y: 0.5 };
+        assert_eq!(before, [line(&mask, 0), line(&mask, 3), line(&mask, 4)]);
+        // Nothing runs away from where the points are.
+        let near = |p: &Point| (0.15..0.85).contains(&p.x) && (0.35..0.65).contains(&p.y);
+        assert!(mask.outline().iter().all(near));
+        // One more on the line that was dragged moves it little, far as this was.
+        let off = apart(&with_point(mask.clone(), 2, 0.5), &mask);
+        assert!(off < 0.015, "{off}");
     }
 }

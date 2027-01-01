@@ -134,13 +134,15 @@ undoable step.
 
 The drawing has the size of the composition and two groups, named after the slice (a repeated name gets a number):
 
-- the group `output` holds a polygon per slice: its four corners on the screen;
-- the group `input` holds a rectangle per slice: the part of the composition it cuts.
+- the group `output` holds a polygon per slice: its four corners on the screen, or the outline of its
+  [shape](#shapes);
+- the group `input` holds a rectangle per slice, or the outline of its shape: the part of the composition it cuts.
 
 On import, each shape of four vertices places a slice by its corners (top left, top right, bottom right, bottom left,
-whatever order they are drawn in), and any other shape (a circle, a triangle) by the box around it. A shape in the group
-`input` with the same id as an `output` one chooses the part of the picture it cuts; with no such shape, or with shapes
-outside both groups, the slice cuts the whole composition. Rectangles and polygons keep their transforms. A drawing has at
+whatever order they are drawn in), and any other shape with 3 to 64 vertices becomes a slice of that
+[shape](#shapes), with straight lines between its vertices. One with more is placed by the box around it. A shape in the group
+`input` with the same id as an `output` one chooses the part of the picture it cuts, vertex by vertex when both have the
+same number of them; with no such shape, or with shapes outside both groups, the slice cuts the whole composition. Rectangles and polygons keep their transforms. A drawing has at
 most 64 shapes. Soft edges, test cards and sources are not in the file: imported slices start with the defaults.
 
 ## Slices
@@ -173,6 +175,36 @@ and undo in the main window leaves them alone.
 
 The mapping is kept in fractions of the picture and the screen, so it keeps its shape when the show moves to a display
 with another resolution.
+
+## Shapes
+
+A slice does not have to have four corners. In the properties of a slice, **Shape** cuts it as a **Triangle**, **Pentagon**,
+**Circle**, ellipse, diamond, hexagon, octagon or star, in the middle of the part it has. **Rectangle** makes it a
+plain slice again, and **Square** a plain slice as wide as it is high. All but the rectangle and the ellipse start as wide as they are high. The list
+shows the shape a slice has, and **Free form** once a point of it moves apart from the others. From there the shape is yours:
+
+- Drag a point to move it, on both stages. In **Input selection** it changes what is cut out of the picture; in
+  **Output transformation** it changes where that lands, and the picture bends with it. Line the points up with the object
+  on the output, and cut the picture as you like on the input.
+- Double-click a line to add a point there, and press Delete to remove the selected points. A right click on a line or on a
+  point offers the same, and the curve of the point. **Add point** in the properties puts one after the selected point. A
+  shape has 3 to 64 points. Adding a point to a plain slice makes a shape of its four corners. A slice with a mesh keeps
+  the points of its mesh. The points of a mask are added and removed in the same ways.
+- **Curved lines** joins the points with a curve instead of straight lines. With points selected, the switch is of those
+  alone: the lines curve through them and the other points stay corners. A point added to a curved line is curved too, and the line keeps its course until you move the point. To bend one side, add a point to it, turn its
+  curve on and drag it. Curved points are drawn round.
+- Shift adds points to the selection, and what is picked moves, scales and turns together. The place of the selected
+  points on the screen can also be typed.
+
+The [Outline](vj-generators.md#outline-outline) and [Chaser](vj-generators.md#chaser-chaser) generators follow the shape,
+so a line that runs round a slice runs round the object it is projected on. It starts at the first point, which is drawn
+filled.
+
+The edges of a slice that run at a slant or on a curve are smoothed on the outputs, with a shape or without one. Two slices
+that share a slanted side leave no line between them.
+
+A shape has no mesh: choosing one takes the mesh away. The soft edge fades towards the sides of the box around the shape,
+and **Blend overlaps** leaves it out. LEDs and the test card use that whole box, and the card is then cut by the shape.
 
 ## Mesh
 
@@ -289,7 +321,7 @@ should not light. **Add mask** puts a square on the screen stage:
 
 - Drag its points to shape it, or drag inside it to move it whole.
 - **Add point** puts a new point after the selected one; **Remove point** takes the selected one away, down to three.
-- **Shape** redraws the mask as a ready-made one inside the box around its points: rectangle, circle, ellipse, triangle, diamond, pentagon, hexagon, octagon or star. Then drag its points to adjust it.
+- **Shape** redraws the mask as a ready-made one inside the box around its points: rectangle, square, circle, ellipse, triangle, diamond, pentagon, hexagon, octagon or star. Then drag its points to adjust it.
 - **Fill the screen** (in the mask's menu) stretches the mask's box to the whole screen, so an ellipse touches the four sides. A **Circle** is measured in the screen's pixels, so it is round on any screen: it is the widest one that fits the mask's box, centred in it. Choose **Fill the screen** and then **Circle** for the largest circle the screen holds. A circle or an ellipse is just four points drawn as a smooth curve, so it is as easy to reshape as a rectangle: drag a point and the curve follows.
 - **Smooth** draws a curve through the mask's points instead of straight lines, for any mask. Turn it off to get corners again.
 - **Invert** blacks out everything but the shape, to keep the picture inside it.

@@ -54,6 +54,7 @@ impl<E: Host> AdvancedOutput<E> {
             kind: 2,
             selected: false,
             first: true,
+            curved: false,
         });
         self.models
             .grips

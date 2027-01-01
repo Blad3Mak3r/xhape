@@ -87,10 +87,18 @@ fn a_slice_shows_its_pixels_and_a_typed_value_goes_to_the_backend_as_the_text() 
     assert_eq!(text_of(&rows[0]), "Slice 1");
     // The actions dropdown comes right after the name.
     assert!(matches!(rows[1].body, Body::Menu { .. }));
+    // Then the shape, which a plain slice has as a rectangle.
+    assert!(matches!(
+        rows[3].body,
+        Body::Select {
+            current: Some(0),
+            ..
+        }
+    ));
     // The input rectangle, in pixels of the composition: x, y, width, height.
-    let shown: Vec<&str> = rows[3..7].iter().map(text_of).collect();
+    let shown: Vec<&str> = rows[8..12].iter().map(text_of).collect();
     assert_eq!(shown, ["0", "0", "960", "540"]);
-    let outcome = rows[5].written("1000");
+    let outcome = rows[10].written("1000");
     let Outcome::Edit(Request::Mapping { screen, op }, After::Nothing) = outcome else {
         panic!("{outcome:?}");
     };
@@ -100,8 +108,8 @@ fn a_slice_shows_its_pixels_and_a_typed_value_goes_to_the_backend_as_the_text() 
     };
     assert_eq!((text.as_str(), size.width), ("1000", 1920.0));
     // The turn of the part, then that of the slice on the screen over its corners.
-    assert_eq!((text_of(&rows[7]), text_of(&rows[9])), ("0", "0"));
-    let turns = [rows[7].written("30"), rows[9].written("30")];
+    assert_eq!((text_of(&rows[12]), text_of(&rows[14])), ("0", "0"));
+    let turns = [rows[12].written("30"), rows[14].written("30")];
     assert!(matches!(
         &turns,
         [
@@ -122,7 +130,7 @@ fn a_slice_shows_its_pixels_and_a_typed_value_goes_to_the_backend_as_the_text() 
         ]
     ));
     // The corners are in pixels of the display the screen is on.
-    assert_eq!(text_of(&rows[10 + 2]), "640");
+    assert_eq!(text_of(&rows[15 + 2]), "640");
 }
 
 #[test]
@@ -222,7 +230,8 @@ fn a_mask_keeps_three_points_and_adding_one_picks_the_next() {
         op,
         MaskOp::AddPoint {
             id: "m".into(),
-            after: 1
+            after: 1,
+            along: 0.5
         }
     );
     assert_eq!(after, After::Points(vec![2]));

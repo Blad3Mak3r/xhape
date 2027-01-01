@@ -2,6 +2,7 @@
 
 use serde::{Deserialize, Serialize};
 
+use super::mesh::perspective;
 use super::*;
 use crate::{ProjectError, Result};
 
@@ -110,6 +111,10 @@ pub struct Slice {
     /// opens the file and draws them); absent is a slice placed by its corners alone.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub mesh: Option<Mesh>,
+    /// The free-form shape cut out of the slice's part of the picture, in place of the corners and the mesh; `corners`
+    /// are then the box round it on the output, which a build without shapes draws.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub shape: Option<SliceShape>,
     /// The LEDs that show the slice's part of the picture too, over DMX.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pixels: Option<PixelMap>,
@@ -127,11 +132,13 @@ pub struct Slice {
 }
 
 impl Slice {
-    /// The points that place it on the output: its mesh's, or its four corners.
-    pub fn output_points(&self) -> &[Point] {
-        self.mesh
-            .as_ref()
-            .map_or(&self.corners, |mesh| mesh.points.as_slice())
+    /// The points that place it on the output: its shape's, its mesh's, or its four corners.
+    pub fn output_points(&self) -> Vec<Point> {
+        match (&self.shape, &self.mesh) {
+            (Some(shape), _) => shape.outputs(),
+            (None, Some(mesh)) => mesh.points.clone(),
+            (None, None) => self.corners.to_vec(),
+        }
     }
 
     /// Moves [`Self::output_points`]; there must be as many as before.
@@ -140,6 +147,13 @@ impl Slice {
             return Err(ProjectError::Invalid(
                 "a slice's points do not match".into(),
             ));
+        }
+        if let Some(shape) = &mut self.shape {
+            for (point, at) in shape.points.iter_mut().zip(points) {
+                point.output = *at;
+            }
+            self.corners = shape.output_box();
+            return Ok(());
         }
         match &mut self.mesh {
             Some(mesh) => {
@@ -151,8 +165,16 @@ impl Slice {
         Ok(())
     }
 
-    /// Moves the corners, and with them the mesh's outer ones.
+    /// Moves the corners, and with them the mesh's outer ones, or the box round its shape and the shape in it.
     pub(super) fn set_corners(&mut self, corners: [Point; 4]) {
+        if let Some(shape) = &mut self.shape {
+            let place = perspective(corners);
+            for point in &mut shape.points {
+                point.output = within_reach(place(point.input.x, point.input.y));
+            }
+            self.corners = shape.output_box();
+            return;
+        }
         self.corners = corners;
         if let Some(mesh) = &mut self.mesh {
             mesh.set_corners(corners);
@@ -271,6 +293,9 @@ pub fn validate(slices: &[Slice]) -> Result<()> {
                     .all(|p| REACH.contains(&p.x) && REACH.contains(&p.y)))
         {
             return invalid("a slice's mesh is not a grid of points near the screen");
+        }
+        if slice.shape.as_ref().is_some_and(|shape| !shape.is_valid()) {
+            return invalid("a slice's shape needs 3 to 64 points near the screen");
         }
         let e = slice.soft_edge;
         let fraction = |v: f32| (0.0..=1.0).contains(&v);

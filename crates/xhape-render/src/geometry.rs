@@ -21,6 +21,7 @@ pub fn fitted_quad(picture: (u32, u32), window: (u32, u32)) -> Quad {
         aspect: 1.0,
         corners: [[left, top], [right, top], [right, bottom], [left, bottom]],
         mesh: None,
+        shape: None,
         soft: [0.0; 4],
         gamma: 1.0,
         source: None,
@@ -41,20 +42,27 @@ pub fn vertices(quad: &Quad) -> [Vertex; 6] {
     }))
 }
 
-/// What draws `quad`: its two triangles, or those of every small cell of its mesh. The fade of its edges runs over
+/// What draws `quad`: its two triangles, or those of its shape or of every small cell of its mesh. The fade of its edges runs over
 /// the whole of it either way.
 pub(super) fn quad_vertices(quad: &Quad) -> Vec<Vertex> {
+    let [origin, right, _, below] = input_corners(quad);
+    let of = |u: f32, v: f32| {
+        [0, 1].map(|i| origin[i] + u * (right[i] - origin[i]) + v * (below[i] - origin[i]))
+    };
+    if let Some(shape) = &quad.shape {
+        return shape
+            .iter()
+            .map(|(at, p)| vertex(quad, clip([at.x, at.y]), of(p.x, p.y), [p.x, p.y], 1.0))
+            .collect();
+    }
     let Some(mesh) = &quad.mesh else {
         return vertices(quad).to_vec();
     };
-    let [origin, right, _, below] = input_corners(quad);
     let (columns, rows, points) = mesh.flattened();
     let at = |column: usize, row: usize| {
         let (u, v) = (column as f32 / columns as f32, row as f32 / rows as f32);
-        let uv =
-            [0, 1].map(|i| origin[i] + u * (right[i] - origin[i]) + v * (below[i] - origin[i]));
         let point = points[row * (columns + 1) + column];
-        vertex(quad, clip([point.x, point.y]), uv, [u, v], 1.0)
+        vertex(quad, clip([point.x, point.y]), of(u, v), [u, v], 1.0)
     };
     (0..rows)
         .flat_map(|row| (0..columns).map(move |column| (column, row)))
@@ -139,21 +147,24 @@ pub(super) fn diagonal_weights(p: &[[f32; 2]; 4]) -> [f32; 4] {
 }
 
 pub(super) fn vertex_bytes(vertices: &[Vertex]) -> Vec<u8> {
-    vertices
-        .iter()
-        .flat_map(|v| {
-            v.pos
-                .iter()
-                .chain(&v.uvq)
-                .chain(&v.local)
-                .chain(&v.soft)
-                .chain([&v.gamma])
-                .chain(&v.place)
-                .chain([&v.opacity, &v.shading, &v.fx])
-                .chain(&v.crop)
-                .flat_map(|f| f.to_ne_bytes())
-        })
-        .collect()
+    let mut bytes = Vec::with_capacity(vertices.len() * VERTEX_SIZE as usize);
+    for v in vertices {
+        for part in [
+            &v.pos[..],
+            &v.uvq,
+            &v.local,
+            &v.soft,
+            &[v.gamma],
+            &v.place,
+            &[v.opacity, v.shading, v.fx],
+            &v.crop,
+        ] {
+            for f in part {
+                bytes.extend_from_slice(&f.to_ne_bytes());
+            }
+        }
+    }
+    bytes
 }
 
 pub(super) fn effect_bytes(effects: &[[f32; effects::FX_FLOATS]]) -> Vec<u8> {

@@ -4,7 +4,7 @@
 
 use std::borrow::Cow;
 
-use xhape_project::mapping::{FULL_CORNERS, Point, Rect, VideoScreen, turn_of};
+use xhape_project::mapping::{FULL_CORNERS, Point, Rect, Slice, VideoScreen, turn_of};
 
 use super::gesture::{Draft, Guide, Segment};
 use super::select::{Kind, Selection, Surface};
@@ -18,7 +18,7 @@ const POINT_SIDE: f32 = 8.0;
 const RING_OUTER: f32 = 12.0;
 const RING_INNER: f32 = 6.5;
 
-/// A slice on the picture, as the rectangle it takes (the input stage).
+/// A slice on the picture, as the rectangle or the free-form shape it takes (the input stage).
 #[derive(Debug, Clone, PartialEq)]
 pub struct Block {
     pub id: String,
@@ -26,6 +26,9 @@ pub struct Block {
     pub rect: Rect,
     /// Degrees it is turned clockwise about its middle (in pixels).
     pub rotation: f32,
+    /// Its edge; not the rectangle's when it is `shaped`.
+    pub outline: Vec<Point>,
+    pub shaped: bool,
     pub selected: bool,
     pub hidden: bool,
     /// It lights LEDs, so they can be shown over it.
@@ -54,7 +57,7 @@ pub enum Handle {
     Scale(usize),
     /// The ring round a corner of the box (0 to 3), which turns what is picked about its middle.
     Rotate(usize),
-    /// A corner of the slice that is alone, or a point of the mask that is.
+    /// A corner or a point of the slice that is alone, or a point of the mask that is.
     Point(usize),
 }
 
@@ -68,6 +71,8 @@ pub struct Grip {
     /// The first corner of a slice, which is drawn filled.
     pub first: bool,
     pub mask: bool,
+    /// The lines curve through it.
+    pub curved: bool,
 }
 
 /// The middle of what is picked, with its name when it has one to show there.
@@ -231,6 +236,10 @@ impl Canvas {
         if stage == Stage::Input {
             for slice in &screen.slices {
                 let selected = on(&Surface::slice(&slice.id));
+                let points = slice.input_points(aspect);
+                if selected && selection.surfaces.len() == 1 {
+                    canvas.point_grips(&points, slice, selection);
+                }
                 if selected {
                     let r = slice.input;
                     canvas.marks.push(Mark {
@@ -240,17 +249,24 @@ impl Canvas {
                         },
                         name: String::new(),
                     });
-                    // One turned slice has a turned box; several have an upright one.
-                    if selection.surfaces.len() == 1 {
-                        turn = f64::from(slice.rotation).to_radians();
+                    let some = selection.points.len();
+                    if (1..points.len()).contains(&some) {
+                        bounds.extend(selection.points.iter().filter_map(|at| points.get(*at)));
+                    } else {
+                        // One turned slice has a turned box; several have an upright one.
+                        if selection.surfaces.len() == 1 {
+                            turn = f64::from(slice.rotation).to_radians();
+                        }
+                        bounds.extend(r.turned_corners(slice.rotation, aspect));
                     }
-                    bounds.extend(r.turned_corners(slice.rotation, aspect));
                 }
                 canvas.blocks.push(Block {
                     id: slice.id.clone(),
                     name: slice.name.clone(),
                     rect: slice.input,
                     rotation: slice.rotation,
+                    outline: slice.input_outline(aspect),
+                    shaped: slice.shape.is_some(),
                     selected,
                     hidden: slice.hidden,
                     leds: slice.pixels.is_some() && !slice.hidden,
@@ -263,11 +279,8 @@ impl Canvas {
                 canvas.shapes.push(Shape {
                     surface: Surface::slice(&slice.id),
                     name: slice.name.clone(),
-                    points: slice.output_points().to_vec(),
-                    outline: slice
-                        .mesh
-                        .as_ref()
-                        .map_or_else(|| slice.corners.to_vec(), |mesh| mesh.outline()),
+                    points: slice.output_points(),
+                    outline: slice.output_outline(),
                     lines: slice
                         .mesh
                         .as_ref()
@@ -296,25 +309,11 @@ impl Canvas {
             };
             if let Some(shape) = alone.filter(|shape| whole(shape)) {
                 turn = match screen.slices.iter().find(|s| *shape.surface.id == s.id) {
-                    Some(slice) if shape.surface.kind == Kind::Slice => {
+                    Some(slice) if shape.surface.kind == Kind::Slice && slice.shape.is_none() => {
                         turn_of(&slice.corners, aspect)
                     }
                     _ => turn_of(&shape.points, aspect),
                 };
-            }
-            if let Some(shape) = alone {
-                let mask = shape.surface.kind == Kind::Mask;
-                for (index, &at) in shape.points.iter().enumerate() {
-                    let side = if mask { POINT_SIDE } else { CORNER_SIDE };
-                    canvas.grips.push(Grip {
-                        handle: Handle::Point(index),
-                        at,
-                        side,
-                        selected: selection.points.contains(&index),
-                        first: !mask && index == 0,
-                        mask,
-                    });
-                }
             }
             bounds = match alone {
                 Some(shape) if !whole(shape) => shape
@@ -331,6 +330,29 @@ impl Canvas {
                     .flat_map(|shape| shape.points.iter().copied())
                     .collect(),
             };
+            let (points, kind) = match alone {
+                Some(shape) => (shape.points.clone(), shape.surface.kind),
+                None => (Vec::new(), Kind::Mask),
+            };
+            match screen
+                .slices
+                .iter()
+                .find(|s| single.is_some_and(|one| one.id == s.id))
+            {
+                Some(slice) if kind == Kind::Slice => canvas.point_grips(&points, slice, selection),
+                _ => {
+                    let grips = points.iter().enumerate().map(|(index, &at)| Grip {
+                        handle: Handle::Point(index),
+                        at,
+                        side: POINT_SIDE,
+                        selected: selection.points.contains(&index),
+                        first: false,
+                        mask: true,
+                        curved: false,
+                    });
+                    canvas.grips.extend(grips);
+                }
+            }
         }
         for shape in canvas.shapes.iter().filter(|shape| shape.selected) {
             if let Some(at) = middle(&shape.points) {
@@ -349,6 +371,7 @@ impl Canvas {
                 selected: false,
                 first: false,
                 mask: false,
+                curved: false,
             };
             // The scale handles are the ones of Scale, and of Move where there are no points to take instead.
             let points = canvas
@@ -375,6 +398,24 @@ impl Canvas {
             }
         }
         canvas
+    }
+
+    /// The handles of the points of `slice`, which are at `points` on the stage.
+    fn point_grips(&mut self, points: &[Point], slice: &Slice, selection: &Selection) {
+        let curved = |index: usize| {
+            let shape = slice.shape.as_ref();
+            shape.is_some_and(|shape| shape.points.get(index).is_some_and(|p| p.curved))
+        };
+        self.grips
+            .extend(points.iter().enumerate().map(|(index, &at)| Grip {
+                handle: Handle::Point(index),
+                at,
+                side: CORNER_SIDE,
+                selected: selection.points.contains(&index),
+                first: index == 0,
+                mask: false,
+                curved: curved(index),
+            }));
     }
 
     /// What a press at `at` lands on, with the picture drawn `viewport` pixels large: a handle first (the box's
@@ -406,10 +447,14 @@ impl Canvas {
                 };
             }
         }
-        let alone = self.shapes.iter().find(|shape| shape.selected);
+        let shape = self.shapes.iter().find(|shape| shape.selected);
+        let block = self.blocks.iter().find(|block| block.selected);
+        let alone = shape
+            .map(|shape| shape.surface.clone())
+            .or_else(|| block.map(|block| Surface::slice(&block.id)));
         for grip in self.grips.iter().rev() {
-            if let (Handle::Point(index), true, Some(shape)) = (grip.handle, over(grip), alone) {
-                return Hit::Point(shape.surface.clone(), index);
+            if let (Handle::Point(index), true, Some(surface)) = (grip.handle, over(grip), &alone) {
+                return Hit::Point(surface.clone(), index);
             }
         }
         // The masks are drawn after the slices, so they are above them; the last of each is on top.
@@ -419,10 +464,7 @@ impl Canvas {
             }
         }
         for block in self.blocks.iter().rev() {
-            let corners = block
-                .rect
-                .turned_corners(block.rotation, viewport.0 / viewport.1.max(1.0));
-            if in_polygon(&corners, at) {
+            if in_polygon(&block.outline, at) {
                 return Hit::Surface(Surface::slice(&block.id));
             }
         }
@@ -433,7 +475,7 @@ impl Canvas {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use xhape_project::mapping::{Mask, Slice, VideoScreen};
+    use xhape_project::mapping::{Mask, MaskShape, VideoScreen};
 
     fn pt(x: f32, y: f32) -> Point {
         Point { x, y }
@@ -464,6 +506,7 @@ mod tests {
             invert: false,
             hidden: false,
             smooth: false,
+            added: Vec::new(),
         });
         screen
     }
@@ -654,6 +697,46 @@ mod tests {
         let corners = turned.slices[0].input.turned_corners(30.0, size.0 / size.1);
         for (a, b) in canvas.frame.unwrap().iter().zip(corners) {
             assert!((a.x - b.x).hypot(a.y - b.y) < 1e-5, "{a:?} {b:?}");
+        }
+    }
+
+    #[test]
+    fn a_shape_has_its_points_to_grab_on_both_stages_and_is_taken_by_its_inside() {
+        let mut shaped = screen();
+        shaped.masks.clear();
+        let set = xhape_project::mapping::MappingOp::SetShape {
+            id: "a".into(),
+            shape: MaskShape::Ellipse,
+            size: xhape_project::mapping::Size {
+                width: 1920.0,
+                height: 1080.0,
+            },
+        };
+        xhape_project::mapping::apply(&mut shaped.slices, set, String::new).unwrap();
+        let tools = Tools::default();
+        let of = |stage, selection: &Selection| {
+            let size = (1920.0, 1080.0);
+            Canvas::of(&shaped, stage, selection, &tools, Mode::Move, size, None)
+        };
+        for (stage, corner, top, middle) in [
+            (Stage::Input, pt(0.11, 0.11), pt(0.3, 0.1), pt(0.3, 0.3)),
+            (Stage::Output, pt(0.01, 0.01), pt(0.25, 0.0), pt(0.25, 0.25)),
+        ] {
+            let canvas = of(stage, &alone());
+            assert_eq!(canvas.grips.len(), 4);
+            assert!(canvas.grips.iter().all(|g| g.curved && !g.mask));
+            assert_eq!(canvas.hit(top, VIEW), Hit::Point(Surface::slice("a"), 0));
+            assert_eq!(canvas.hit(middle, VIEW), Hit::Surface(Surface::slice("a")));
+            assert_eq!(canvas.hit(corner, VIEW), Hit::Nothing);
+            let two = Selection {
+                points: vec![0, 1],
+                ..alone()
+            };
+            let b = visible_bounds(&of(stage, &two).frame.unwrap()).unwrap();
+            assert!(
+                (b.width - 0.2).abs() < 0.06 && (b.height - 0.2).abs() < 0.06,
+                "{b:?}"
+            );
         }
     }
 

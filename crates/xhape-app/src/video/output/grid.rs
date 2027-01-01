@@ -1,5 +1,7 @@
 use super::*;
 
+use xhape_project::mapping::{ShapeVertex, Slice, SliceShape};
+
 /// What a frame of the VJ grid is drawn from.
 pub(crate) struct GridSources<'a> {
     pub grid: &'a crate::vj::SharedGrid,
@@ -298,10 +300,36 @@ pub(super) fn masks_of(masks: &[xhape_project::mapping::Mask]) -> Vec<Mask> {
         .collect()
 }
 
+/// The triangles of the shapes last drawn, which take long to make for one that bends the picture: any edit of the
+/// project asks for the quads again, and few of them change a shape.
+#[derive(Default)]
+pub(super) struct Cuts(Vec<(SliceShape, Arc<[ShapeVertex]>)>);
+
+impl Cuts {
+    fn of(&mut self, shape: &SliceShape) -> Arc<[ShapeVertex]> {
+        if let Some((_, triangles)) = self.0.iter().find(|(known, _)| known == shape) {
+            return Arc::clone(triangles);
+        }
+        let triangles: Arc<[ShapeVertex]> = shape.triangles().into();
+        self.0.push((shape.clone(), Arc::clone(&triangles)));
+        triangles
+    }
+
+    /// Forgets the shapes no slice of `slices` has any more.
+    pub(super) fn keep<'a>(&mut self, slices: impl Iterator<Item = &'a Slice> + Clone) {
+        self.0.retain(|(known, _)| {
+            slices
+                .clone()
+                .any(|slice| slice.shape.as_ref() == Some(known))
+        });
+    }
+}
+
 pub(super) fn quad_of(
-    slice: &xhape_project::mapping::Slice,
+    slice: &Slice,
     vj: Option<&xhape_project::vj::Vj>,
     aspect: f32,
+    cuts: &mut Cuts,
 ) -> Quad {
     let r = &slice.input;
     Quad {
@@ -311,6 +339,7 @@ pub(super) fn quad_of(
         aspect,
         corners: slice.corners.map(|p| [p.x, p.y]),
         mesh: slice.mesh.clone(),
+        shape: slice.shape.as_ref().map(|shape| cuts.of(shape)),
         soft: [
             slice.soft_edge.left,
             slice.soft_edge.right,
@@ -856,6 +885,9 @@ fn frame_pixels(frame: &xhape_video::Frame) -> Pixels<'_> {
     if let Some(shared) = &frame.shared {
         return Pixels::Shared(shared);
     }
+    if let Some(strokes) = &frame.strokes {
+        return Pixels::Strokes(strokes);
+    }
     match &frame.texture {
         Some((xhape_video::Texture::Bc1, blocks)) => Pixels::Bc1(blocks),
         Some((xhape_video::Texture::Bc3, blocks)) => Pixels::Bc3(blocks),
@@ -1006,4 +1038,30 @@ fn stack_effects<'a>(
 ) -> Option<xhape_render::GraphEffects<'a>> {
     let mix = (wet > 0.0 && wet < 1.0).then_some((effects.len(), [wet, 1.0]));
     xhape_render::GraphEffects::with_mix(effects, library, time, mix)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use xhape_project::mapping::{Point, ShapePoint};
+
+    #[test]
+    fn a_shape_should_be_cut_again_only_when_it_changes() {
+        let shape = |x| SliceShape {
+            points: [(0.0, 0.0), (x, 0.0), (1.0, 1.0)]
+                .map(|(x, y)| ShapePoint {
+                    input: Point { x, y },
+                    output: Point { x, y },
+                    curved: false,
+                })
+                .to_vec(),
+            added: Vec::new(),
+        };
+        let mut cuts = Cuts::default();
+        let first = cuts.of(&shape(1.0));
+        assert!(Arc::ptr_eq(&first, &cuts.of(&shape(1.0))));
+        assert!(!Arc::ptr_eq(&first, &cuts.of(&shape(0.5))));
+        cuts.keep(std::iter::empty());
+        assert!(!Arc::ptr_eq(&first, &cuts.of(&shape(1.0))));
+    }
 }

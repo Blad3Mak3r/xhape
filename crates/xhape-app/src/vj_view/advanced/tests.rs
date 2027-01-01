@@ -281,3 +281,173 @@ fn the_guides_of_a_snap_are_drawn_only_when_the_tool_is_on() {
     let off = ao.canvas(&screens, SIZE).unwrap();
     assert!(off.guides.is_empty() && off.segments.is_empty());
 }
+
+#[test]
+fn a_shape_is_chosen_and_its_points_are_dragged_on_the_picture() {
+    let mut ao = Advanced::default();
+    let mut screens = screens();
+    ao.select("main", Some(Surface::slice("a")), false);
+    let size = Size {
+        width: 1920.0,
+        height: 1080.0,
+    };
+    let edit = |ao: &mut Advanced,
+                screens: &mut [VideoScreen],
+                label: &str,
+                ask: &dyn Fn(&Row) -> Outcome| {
+        let list = screens.to_vec();
+        let ctx = Context {
+            screen: &list[0],
+            overlaps: false,
+            status: None,
+            picture: size,
+            display: size,
+            images: Vec::new(),
+            screens: &list,
+            fixtures: &[],
+            library: &[],
+            vj: None,
+        };
+        let rows = ao.rows(&ctx);
+        let row = rows
+            .iter()
+            .find(|row| matches!(row.label, Word::Key(key) if key == label))
+            .unwrap_or_else(|| panic!("no row {label}"));
+        let Outcome::Edit(Request::Mapping { op, .. }, after) = ask(row) else {
+            panic!("{label} asked nothing")
+        };
+        xhape_project::mapping::apply(&mut screens[0].slices, op, String::new).unwrap();
+        ao.after(&after, screens);
+    };
+    edit(&mut ao, &mut screens, "setup.video.maskShape", &|row| {
+        let Body::Select { options, .. } = &row.body else {
+            panic!("not a list")
+        };
+        let triangle = options
+            .iter()
+            .position(|o| *o == Word::Key("setup.video.shape.triangle"));
+        row.picked(triangle.unwrap())
+    });
+    assert_eq!(screens[0].slices[0].output_points().len(), 3);
+    // The point is taken where it is on the picture and the rest stays.
+    let aspect = size.width / size.height;
+    let before = screens[0].slices[0].input_points(aspect);
+    let view = (960.0, 540.0);
+    assert!(ao.press(&screens, size, before[2], view, false));
+    assert_eq!(ao.selection.points, [2]);
+    let to = Point {
+        x: before[2].x + 0.1,
+        y: before[2].y - 0.05,
+    };
+    assert!(ao.drag(&screens, size, to, false));
+    let canvas = ao.canvas(&screens, size).unwrap();
+    let near = |a: Point, b: Point| (a.x - b.x).hypot(a.y - b.y) < 1e-3;
+    assert!(
+        canvas.grips.iter().any(|g| near(g.at, to)),
+        "the draft shows it"
+    );
+    let commit = ao.release(size, to, false).unwrap();
+    xhape_project::mapping::apply_mapping_transform(&mut screens[0], &commit.transform).unwrap();
+    let after = screens[0].slices[0].input_points(aspect);
+    assert!(near(after[2], to) && near(after[0], before[0]) && near(after[1], before[1]));
+    // The switch is of the point that is picked.
+    ao.normalize(&screens);
+    edit(&mut ao, &mut screens, "setup.video.curvedPoints", &|row| {
+        row.flipped(true)
+    });
+    let shape = screens[0].slices[0].shape.as_ref().unwrap();
+    assert_eq!(
+        shape.points.iter().map(|p| p.curved).collect::<Vec<_>>(),
+        [false, false, true]
+    );
+}
+
+/// Makes the edit `outcome` asks for and picks what it says, as the window does.
+fn edit_points(ao: &mut Advanced, screens: &mut [VideoScreen], outcome: Outcome) {
+    let Outcome::Edit(request, after) = outcome else {
+        panic!("asked nothing")
+    };
+    match request {
+        Request::Mapping { op, .. } => {
+            xhape_project::mapping::apply(&mut screens[0].slices, op, String::new).unwrap();
+        }
+        Request::Mask { op, .. } => {
+            xhape_project::mapping::edit_masks(&mut screens[0].masks, op, String::new).unwrap();
+        }
+        _ => panic!("another request"),
+    }
+    ao.after(&after, screens);
+}
+
+fn pointer(at: Point) -> Pointer {
+    Pointer { at, viewport: VIEW }
+}
+
+#[test]
+fn a_double_click_on_a_line_adds_a_point_there_and_delete_takes_it_away() {
+    for stage in [Stage::Input, Stage::Output] {
+        let mut ao = Advanced::default();
+        let mut screens = screens();
+        ao.set_stage(stage);
+        // Just outside the top side, where a press picks nothing.
+        let asked = ao.double_click(&screens, SIZE, SIZE, pointer(pt(0.1, -0.005)));
+        edit_points(&mut ao, &mut screens, asked);
+        assert_eq!(ao.selection.single(), Some(&Surface::slice("a")));
+        assert_eq!(ao.selection.points, [1]);
+        let points = screens[0].slices[0].output_points();
+        assert_eq!(points.len(), 5);
+        assert!((points[1].x - 0.1).abs() < 1e-4 && points[1].y.abs() < 1e-4);
+        // Away from the lines, and on a point, there is nothing to add.
+        for at in [pt(0.25, 0.25), points[1]] {
+            let asked = ao.double_click(&screens, SIZE, SIZE, pointer(at));
+            assert_eq!(asked, Outcome::Nothing);
+        }
+        let asked = ao.delete_points(&screens, SIZE);
+        edit_points(&mut ao, &mut screens, asked);
+        assert_eq!(screens[0].slices[0].output_points().len(), 4);
+        // Nothing is picked now, and three points are the least.
+        assert_eq!(ao.delete_points(&screens, SIZE), Outcome::Nothing);
+        ao.selection.points = vec![0, 1];
+        assert_eq!(ao.delete_points(&screens, SIZE), Outcome::Nothing);
+    }
+}
+
+#[test]
+fn a_right_click_offers_what_a_point_or_a_line_can_do() {
+    let mut ao = Advanced::default();
+    let mut screens = screens();
+    ao.set_stage(Stage::Output);
+    assert!(
+        ao.menu(&screens, SIZE, SIZE, pointer(pt(0.25, 0.25)))
+            .is_empty()
+    );
+    let words = |keys: &[(Key, Outcome)]| -> Vec<Word> {
+        keys.iter().map(|(key, _)| key.text.clone()).collect()
+    };
+    // A side of the mask, then one of its points.
+    let mut keys = ao.menu(&screens, SIZE, SIZE, pointer(pt(0.9, 0.7)));
+    assert_eq!(words(&keys), [Word::Key("setup.video.addPointHere")]);
+    edit_points(&mut ao, &mut screens, keys.remove(0).1);
+    assert_eq!(screens[0].masks[0].points.len(), 5);
+    assert!((screens[0].masks[0].points[2].y - 0.7).abs() < 1e-4);
+    let mut keys = ao.menu(&screens, SIZE, SIZE, pointer(pt(0.9, 0.7)));
+    assert_eq!(words(&keys), [Word::Key("setup.video.removePoint")]);
+    edit_points(&mut ao, &mut screens, keys.remove(0).1);
+    assert_eq!(screens[0].masks[0].points.len(), 4);
+    // Two corners of the slice: both curve, and both cannot go.
+    ao.select("main", Some(Surface::slice("a")), false);
+    ao.selection.points = vec![1, 2];
+    let mut keys = ao.menu(&screens, SIZE, SIZE, pointer(pt(0.5, 0.5)));
+    assert_eq!(
+        words(&keys),
+        [
+            Word::Key("setup.video.curvedPoints"),
+            Word::Key("envelope.removePoints")
+        ]
+    );
+    assert!(keys[1].0.disabled && !keys[0].0.on);
+    edit_points(&mut ao, &mut screens, keys.remove(0).1);
+    let shape = screens[0].slices[0].shape.as_ref().unwrap();
+    let curved: Vec<bool> = shape.points.iter().map(|p| p.curved).collect();
+    assert_eq!(curved, [false, true, true, false]);
+}

@@ -8,6 +8,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicU8, Ordering};
 
 use crate::compositor::Lock;
+use crate::pipelines::Paint;
 use crate::{FrameId, ImportRefusal, Item, Mask, Post, Quad, Screen, SharedGpu, compose, shared};
 
 /// What a frame is read back in: what the window's sRGB surface holds.
@@ -423,8 +424,7 @@ impl Screen {
         let from = self.compose(encoder, items, composition, post, composer);
         let placed = self.place(from, quads, masks, composition);
         if !self.transparent {
-            let onto = (view, &self.present, wgpu::Color::BLACK);
-            self.present_pass(encoder, onto, from, &placed);
+            self.present_pass(encoder, (view, Paint::Over), from, &placed);
             return;
         }
         let mut clear = self.clear.take().unwrap_or_else(|| {
@@ -437,10 +437,11 @@ impl Screen {
             )
         });
         let image = clear.image(&self.device, size);
-        let onto = (&image, &clear.slices, wgpu::Color::TRANSPARENT);
-        self.present_pass(encoder, onto, from, &placed);
-        clear.finish(encoder, view);
         self.clear = Some(clear);
+        self.present_pass(encoder, (&image, Paint::Slice), from, &placed);
+        if let Some(clear) = &self.clear {
+            clear.finish(encoder, view);
+        }
     }
 
     /// Whether what is captured is clear, with straight colours, where nothing is drawn, instead of
@@ -1318,6 +1319,7 @@ mod tests {
             aspect: 1.0,
             corners: [[x, 0.0], [x + 0.5, 0.0], [x + 0.5, 1.0], [x, 1.0]],
             mesh: None,
+            shape: None,
             soft: [0.0; 4],
             gamma: 1.0,
             source,
@@ -1418,6 +1420,7 @@ mod tests {
             aspect: 1.0,
             corners: [[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0]],
             mesh: None,
+            shape: None,
             soft: [0.0; 4],
             gamma: 1.0,
             source: Some(route),

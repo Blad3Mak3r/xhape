@@ -430,17 +430,18 @@ darker than the background. An accented letter takes two bytes and an emoji four
 The outline of the slices of the [Advanced Output](video-output.md), over a transparent background, as Resolume's Slice
 Outline and Slice Snake. It is drawn at each slice's **input**, the part of the composition the slice takes, so once
 the composition goes through the mapping the line lands on the edges of each slice at the output. A slice whose input is
-turned is outlined turned, its corners, the start of the line and a sweep's direction all following it. Hidden slices and the
+turned is outlined turned, its corners, the start of the line and a sweep's direction all following it. A slice with a
+[shape](video-output.md#shapes) is outlined along that shape, curves included, from its first point. Hidden slices and the
 slices of screens that are off are skipped, and with no slices nothing is drawn.
 
 | Setting | Range | Default | Does |
 | --- | --- | --- | --- |
 | Colour | `#rrggbb` | white | The colour of the line and the fill. |
 | Width | 1 to 200 | 4 | The width of the line, in pixels of the composition. |
-| Radius | 0 to 500 | 0 | How round the corners are, in pixels of the composition; 0 is sharp. It is kept to half the short side of each slice. |
+| Radius | 0 to 500 | 0 | How round the corners are, in pixels of the composition; 0 is sharp. It is kept to half the short side of each slice, and in a shape to half of each of its lines. |
 | Fill | 0 to 1 | 0 | How solid the inside of each slice is, in the same colour. |
 | Length | 0 to 1 | 1 | The fraction of each slice's perimeter drawn. Below 1 the line is a **snake**. |
-| Offset | 0 to 1 | 0 | Where along the perimeter the drawn part starts, clockwise from the top left corner; it wraps round. |
+| Offset | 0 to 1 | 0 | Where along the perimeter the drawn part starts, clockwise from the top left corner, or from the first point of a shape; it wraps round. |
 | Position | Inside, Center, Outside | Inside | Where the line sits against the edge of the slice. |
 | Motion | Static, Clockwise, Anticlockwise, Left to right, Right to left, Top to bottom, Bottom to top | Static | How the line moves with the beats of the grid. See below. |
 | Mirror | on / off | off | Also draws the motion mirrored. |
@@ -460,13 +461,13 @@ slices of screens that are off are skipped, and with no slices nothing is drawn.
   with *Static* it just lights them in turn.
 
 Without a beat clock the motion stays at its start. Modulate **Offset** with a sawtooth LFO for other movements. Where slices overlap, the stronger of
-their pixels shows. A static outline is drawn once, not on every frame. Slices are made in the Advanced Output.
+their pixels shows. The graphics card draws the line at the size of the composition, and a static outline only once, not on every frame. Slices are made in the Advanced Output.
 
 ## Chaser · `chaser`
 
 A beat-synced strobe that runs across the slices of the [Advanced Output](video-output.md), over a transparent
 background, as Hybrid Constructs' Chaser for Resolume. Each step lights one slice, filled with the colour at the
-slice's **input** (the part of the composition it takes, turned when it is), then the next. It follows the beat clock of the grid, so a
+slice's **input** (the part of the composition it takes, turned when it is, and only its [shape](video-output.md#shapes) when it has one), then the next. It follows the beat clock of the grid, so a
 tap or [Ableton Link](vj-mode.md#ableton-link) tempo change moves it. Hidden slices and the slices of screens that are off are
 skipped, and with no slices nothing is drawn.
 

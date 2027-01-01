@@ -2,6 +2,7 @@
 
 use serde::Deserialize;
 
+use super::mask::{ALONG, curve_at, forget_added, note_added};
 use super::*;
 use crate::{ProjectError, Result};
 
@@ -45,6 +46,39 @@ pub enum MappingOp {
         id: String,
         smooth: bool,
     },
+    /// Cuts the slice as a ready-made shape, round in a picture of `size` pixels; a rectangle is a plain slice.
+    SetShape {
+        id: String,
+        shape: MaskShape,
+        size: Size,
+    },
+    /// A point in the middle of the line from point `after` to the next one; a plain slice becomes a shape.
+    AddShapePoint {
+        id: String,
+        after: usize,
+        /// How far along the line to the next point, 0 to 1.
+        along: f32,
+        size: Size,
+    },
+    /// A shape keeps at least three points.
+    RemoveShapePoints {
+        id: String,
+        points: Vec<usize>,
+        size: Size,
+    },
+    /// Curves the lines that meet at these points, or makes them corners; all of them when there are none.
+    SetCurved {
+        id: String,
+        points: Vec<usize>,
+        curved: bool,
+        size: Size,
+    },
+    /// Moves the points of the slice's shape on a picture of `size` pixels.
+    SetInputPoints {
+        id: String,
+        points: Vec<Point>,
+        size: Size,
+    },
     /// Sets one side of the rectangle to a typed number of pixels of a picture of `size`.
     SetInputValue {
         id: String,
@@ -63,7 +97,7 @@ pub enum MappingOp {
         text: String,
         size: Size,
     },
-    /// Sets one coordinate of a corner to a typed number of pixels of a screen of `size`.
+    /// Sets one coordinate of a corner, or of a point of the shape, to a typed number of pixels of a screen of `size`.
     SetCornerValue {
         id: String,
         corner: usize,
@@ -191,6 +225,7 @@ pub fn apply(
                 rotation: 0.0,
                 corners: FULL_CORNERS,
                 mesh: None,
+                shape: None,
                 pixels: None,
                 hidden: false,
                 soft_edge: SoftEdge::default(),
@@ -233,6 +268,9 @@ pub fn apply(
         MappingOp::SetMesh { id, columns, rows } => {
             let at = find(slices, &id)?;
             let slice = &mut slices[at];
+            if slice.shape.is_some() {
+                return Err(ProjectError::Invalid("a shape takes no mesh".into()));
+            }
             slice.mesh = (columns > 1 || rows > 1).then(|| {
                 let mut mesh = match &slice.mesh {
                     Some(mesh) => mesh.resampled(columns, rows),
@@ -248,6 +286,64 @@ pub fn apply(
             if let Some(mesh) = &mut slices[at].mesh {
                 mesh.smooth = smooth;
             }
+        }
+        MappingOp::SetShape { id, shape, size } => {
+            let at = find(slices, &id)?;
+            slices[at].set_shape(shape, size);
+        }
+        MappingOp::AddShapePoint {
+            id,
+            after,
+            along,
+            size,
+        } => {
+            let along = finite_or(along, 0.5).clamp(*ALONG.start(), *ALONG.end());
+            let at = find(slices, &id)?;
+            let aspect = aspect_of(size)?;
+            let shape = slices[at].shape_mut();
+            let n = shape.points.len();
+            if n >= MAX_MASK_POINTS || after >= n {
+                return Err(ProjectError::Invalid("no room for another point".into()));
+            }
+            let (inputs, outputs) = (shape.inputs(), shape.outputs());
+            let curved = |i: usize| shape.points[i].curved;
+            let point = ShapePoint {
+                input: curve_at(&inputs, &curved, &shape.added, after, along),
+                output: within_reach(curve_at(&outputs, &curved, &shape.added, after, along)),
+                // On a line that bends it is part of the curve, which a corner would break.
+                curved: curved(after) || curved((after + 1) % n),
+            };
+            note_added(&mut shape.added, n, after, along, point.curved)?;
+            shape.points.insert(after + 1, point);
+            slices[at].fit_shape(aspect);
+        }
+        MappingOp::RemoveShapePoints { id, points, size } => {
+            let at = find(slices, &id)?;
+            let aspect = aspect_of(size)?;
+            let shape = slices[at].shape_mut();
+            shape.points = without(&shape.points, &points)?;
+            forget_added(&mut shape.added, &points);
+            slices[at].fit_shape(aspect);
+        }
+        MappingOp::SetCurved {
+            id,
+            points,
+            curved,
+            size,
+        } => {
+            let at = find(slices, &id)?;
+            let aspect = aspect_of(size)?;
+            let shape = slices[at].shape_mut();
+            for (index, point) in shape.points.iter_mut().enumerate() {
+                if points.is_empty() || points.contains(&index) {
+                    point.curved = curved;
+                }
+            }
+            slices[at].fit_shape(aspect);
+        }
+        MappingOp::SetInputPoints { id, points, size } => {
+            let at = find(slices, &id)?;
+            slices[at].set_input_points(&points, aspect_of(size)?)?;
         }
         MappingOp::SetInputValue {
             id,
@@ -278,11 +374,9 @@ pub fn apply(
         }
         MappingOp::SetOutputRotation { id, text, size } => {
             let at = find(slices, &id)?;
-            // A screen without a size has no aspect to turn in.
-            fraction("0", size.width.min(size.height))?;
             let slice = &mut slices[at];
-            let turn = degrees(&text)? - tilt_of(&slice.corners, size.width / size.height);
-            let points = turned_points(slice.output_points(), turn, size);
+            let turn = degrees(&text)? - tilt_of(&slice.corners, aspect_of(size)?);
+            let points = turned_points(&slice.output_points(), turn, size);
             if !points
                 .iter()
                 .all(|p| REACH.contains(&p.x) && REACH.contains(&p.y))
@@ -301,7 +395,12 @@ pub fn apply(
             size,
         } => {
             let at = find(slices, &id)?;
-            let mut corners = slices[at].corners;
+            let shaped = slices[at].shape.is_some();
+            let mut corners = if shaped {
+                slices[at].output_points()
+            } else {
+                slices[at].corners.to_vec()
+            };
             let point = corners
                 .get_mut(corner)
                 .ok_or_else(|| ProjectError::Invalid(format!("no corner {corner}")))?;
@@ -313,7 +412,11 @@ pub fn apply(
                     point.y = fraction(&text, size.height)?.clamp(*REACH.start(), *REACH.end())
                 }
             }
-            slices[at].set_corners(corners);
+            match <[Point; 4]>::try_from(corners) {
+                Ok(corners) if !shaped => slices[at].set_corners(corners),
+                Ok(corners) => slices[at].set_output_points(&corners)?,
+                Err(points) => slices[at].set_output_points(&points)?,
+            }
         }
         MappingOp::SetSoftEdge { id, field, text } => {
             let at = find(slices, &id)?;
@@ -344,7 +447,7 @@ pub fn apply(
                 height,
             } = slices[at].input;
             let slice = &mut slices[at];
-            slice.corners = [
+            let corners = [
                 Point { x, y },
                 Point { x: x + width, y },
                 Point {
@@ -353,6 +456,7 @@ pub fn apply(
                 },
                 Point { x, y: y + height },
             ];
+            slice.set_corners(corners);
             if let Some(mesh) = &mut slice.mesh {
                 mesh.points = Mesh::flat(mesh.columns, mesh.rows, slice.corners).points;
             }
@@ -396,7 +500,14 @@ pub fn apply(
     Ok(())
 }
 
-fn within_reach(p: Point) -> Point {
+/// How many times as wide as it is high a picture is.
+fn aspect_of(size: Size) -> Result<f32> {
+    // A picture without a size has no aspect.
+    fraction("0", size.width.min(size.height))?;
+    Ok(size.width / size.height)
+}
+
+pub(super) fn within_reach(p: Point) -> Point {
     Point {
         x: p.x.clamp(*REACH.start(), *REACH.end()),
         y: p.y.clamp(*REACH.start(), *REACH.end()),
@@ -404,7 +515,7 @@ fn within_reach(p: Point) -> Point {
 }
 
 /// Keeps a rectangle within [`REACH`] and at least [`MIN_SIDE`] on each side.
-fn clamp_rect(rect: Rect) -> Rect {
+pub(super) fn clamp_rect(rect: Rect) -> Rect {
     let (start, end) = (*REACH.start(), *REACH.end());
     let width = finite_or(rect.width, 1.0).clamp(MIN_SIDE, end - start);
     let height = finite_or(rect.height, 1.0).clamp(MIN_SIDE, end - start);
@@ -494,6 +605,74 @@ mod tests {
             points: vec![Point { x: 0.0, y: 0.0 }],
         };
         assert!(apply(&mut slices, wrong, String::new).is_err());
+    }
+
+    #[test]
+    fn a_shape_should_gain_lose_and_curve_points_and_keep_three() {
+        let mut slices = added();
+        let size = Size {
+            width: 1000.0,
+            height: 1000.0,
+        };
+        let id = || "s1".to_owned();
+        let mut go = |op| {
+            apply(&mut slices, op, String::new).map(|()| {
+                validate(&slices).unwrap();
+                slices[0].clone()
+            })
+        };
+        let add = |after| MappingOp::AddShapePoint {
+            id: id(),
+            after,
+            along: 0.5,
+            size,
+        };
+        let remove = |index| MappingOp::RemoveShapePoints {
+            id: id(),
+            points: vec![index],
+            size,
+        };
+        // A plain slice becomes a shape of its corners, with a point in the middle of its top side.
+        let five = go(add(0)).unwrap();
+        assert_eq!(five.output_points()[1], Point { x: 0.5, y: 0.0 });
+        assert_eq!(
+            (five.output_points().len(), five.corners),
+            (5, FULL_CORNERS)
+        );
+        // It bulges through a point that is pulled out and curved.
+        let typed = MappingOp::SetCornerValue {
+            id: id(),
+            corner: 1,
+            axis: Axis::Y,
+            text: "-200".into(),
+            size,
+        };
+        assert_eq!(go(typed).unwrap().output_points()[1].y, -0.2);
+        let curved = go(MappingOp::SetCurved {
+            id: id(),
+            points: vec![1],
+            curved: true,
+            size,
+        })
+        .unwrap();
+        let json = serde_json::to_value(&curved).unwrap();
+        assert_eq!(json["shape"]["points"][1]["curved"], true);
+        assert!(json["shape"]["points"][0].get("curved").is_none());
+        assert_eq!(serde_json::from_value::<Slice>(json).unwrap(), curved);
+        assert_eq!(curved.corners[0].y, -0.2);
+        // Back to where its part is on the picture.
+        let reset = go(MappingOp::ResetCorners { id: id() }).unwrap();
+        assert!(reset.output_points()[1].y.abs() < 1e-5);
+        let mesh = MappingOp::SetMesh {
+            id: id(),
+            columns: 2,
+            rows: 2,
+        };
+        assert!(go(mesh).is_err());
+        go(remove(1)).unwrap();
+        go(remove(3)).unwrap();
+        assert!(go(remove(0)).is_err());
+        assert!(go(add(3)).is_err());
     }
 
     #[test]

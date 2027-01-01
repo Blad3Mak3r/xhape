@@ -43,6 +43,7 @@ pub(super) fn picture_pipeline(
     layouts: &[wgpu::PipelineLayout; 2],
     format: wgpu::TextureFormat,
     paint: Paint,
+    samples: u32,
 ) -> wgpu::RenderPipeline {
     device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
         label: Some("picture"),
@@ -70,7 +71,10 @@ pub(super) fn picture_pipeline(
         },
         primitive: wgpu::PrimitiveState::default(),
         depth_stencil: None,
-        multisample: wgpu::MultisampleState::default(),
+        multisample: wgpu::MultisampleState {
+            count: samples,
+            ..Default::default()
+        },
         fragment: Some(wgpu::FragmentState {
             module: shader,
             entry_point: Some(match paint {
@@ -168,6 +172,7 @@ pub(super) fn whole_quad() -> Quad {
         aspect: 1.0,
         corners: [[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0]],
         mesh: None,
+        shape: None,
         soft: [0.0; 4],
         gamma: 1.0,
         source: None,

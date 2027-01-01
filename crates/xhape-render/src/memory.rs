@@ -112,6 +112,9 @@ impl Screen {
         if let Some(ycocg) = &mut self.ycocg {
             ycocg.release(slot);
         }
+        if let Some(strokes) = &mut self.strokes {
+            strokes.release(slot);
+        }
     }
 }
 

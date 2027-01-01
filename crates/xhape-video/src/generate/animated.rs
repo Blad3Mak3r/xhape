@@ -105,6 +105,7 @@ pub(super) fn picture(generator: &Generator, index: u64, moment: Moment<'_>) -> 
     let frame = |rgba: Vec<u8>| Frame {
         texture: None,
         shared: None,
+        strokes: None,
         index,
         width,
         height,

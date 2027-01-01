@@ -223,6 +223,7 @@ mod tests {
             aspect: 1.0,
             corners: [[x, 0.0], [x + 0.5, 0.0], [x + 0.5, 1.0], [x, 1.0]],
             mesh: None,
+            shape: None,
             soft: [0.0; 4],
             gamma: 1.0,
             source,
@@ -257,6 +258,54 @@ mod tests {
         let bent = map_screen(&src, (32, 18), &[quad], &[], (32, 18));
         assert_eq!(&bent[(2 * 32 + 16) * 4..][..3], [0, 0, 0]);
         assert_ne!(&bent[(16 * 32 + 16) * 4..][..3], [0, 0, 0]);
+    }
+
+    #[test]
+    fn a_shape_should_cut_the_picture_and_take_it_where_its_points_go() {
+        use xhape_project::mapping::{MappingOp, MaskShape, Point, Size, apply};
+        let src = picture(64, 64);
+        let size = Size {
+            width: 64.0,
+            height: 64.0,
+        };
+        let mut slices = Vec::new();
+        apply(&mut slices, MappingOp::Add, || "s".into()).unwrap();
+        let diamond = MappingOp::SetShape {
+            id: "s".into(),
+            shape: MaskShape::Diamond,
+            size,
+        };
+        apply(&mut slices, diamond, String::new).unwrap();
+        let drawn = |slice: &xhape_project::mapping::Slice| {
+            let mut quad = fitted_quad((64, 64), (64, 64));
+            quad.shape = slice.shape.as_ref().map(|shape| shape.triangles().into());
+            map_screen(&src, (64, 64), &[quad], &[], (64, 64))
+        };
+        let out = drawn(&slices[0]);
+        let pixel = |out: &[u8], x: usize, y: usize| [0, 1, 2].map(|c| out[(y * 64 + x) * 4 + c]);
+        assert_eq!(pixel(&out, 4, 4), [0, 0, 0]);
+        for (x, y) in [(32, 32), (32, 6), (20, 40), (56, 32)] {
+            let (is, want) = (pixel(&out, x, y), pixel(&src, x, y));
+            assert!(
+                is.iter().zip(want).all(|(a, b)| a.abs_diff(b) <= 2),
+                "{x} {y}: {is:?} {want:?}"
+            );
+        }
+        // No holes between its triangles.
+        let inside = (0..64 * 64)
+            .filter(|i| {
+                let (x, y) = ((i % 64) as f32 - 31.5, (i / 64) as f32 - 31.5);
+                x.abs() + y.abs() < 31.0
+            })
+            .all(|i| out[i * 4..][..3] != [0, 0, 0] || src[i * 4..][..3] == [0, 0, 0]);
+        assert!(inside);
+        // The top point pulled down leaves black above it.
+        let mut points = slices[0].output_points();
+        points[0] = Point { x: 0.5, y: 0.25 };
+        slices[0].set_output_points(&points).unwrap();
+        let pulled = drawn(&slices[0]);
+        assert_eq!(pixel(&pulled, 32, 6), [0, 0, 0]);
+        assert_ne!(pixel(&pulled, 32, 20), [0, 0, 0]);
     }
 
     #[test]

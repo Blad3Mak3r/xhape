@@ -2090,6 +2090,15 @@ export global Words {
         if key == "setup.video.cornerName.topRight" { return @tr("setup.video.cornerName.topRight" => "Top right"); }
         if key == "setup.video.cornerName.bottomRight" { return @tr("setup.video.cornerName.bottomRight" => "Bottom right"); }
         if key == "setup.video.cornerName.bottomLeft" { return @tr("setup.video.cornerName.bottomLeft" => "Bottom left"); }
+        if key == "setup.video.sliceShape" { return @tr("setup.video.sliceShape" => "Shape"); }
+        if key == "setup.video.sliceShapeHint" { return @tr("setup.video.sliceShapeHint" => "Cuts the slice as this shape, in the middle of the part it has now. Then drag its points on the picture and on the screen."); }
+        if key == "setup.video.curvedLines" { return @tr("setup.video.curvedLines" => "Curved lines"); }
+        if key == "setup.video.curvedPoints" { return @tr("setup.video.curvedPoints" => "Curved point"); }
+        if key == "setup.video.curvedHint" { return @tr("setup.video.curvedHint" => "Joins the points with a curve instead of straight lines. With points selected it changes only those, and the others stay corners."); }
+        if key == "setup.video.sliceShapeNote" { return @tr("setup.video.sliceShapeNote" => "Add point puts one after the selected point. Dragged in Input selection, a point changes what is cut; in Output transformation, where it lands. Outline and Chaser follow the shape."); }
+        if key == "setup.video.pointValues" { return @tr("setup.video.pointValues" => "Points on the screen, in pixels"); }
+        if key == "setup.video.pointValuesNote" { return @tr("setup.video.pointValuesNote" => "Select a point to type its place."); }
+        if key == "setup.video.shape.free" { return @tr("setup.video.shape.free" => "Free form"); }
         if key == "setup.video.mesh" { return @tr("setup.video.mesh" => "Mesh"); }
         if key == "setup.video.meshColumns" { return @tr("setup.video.meshColumns" => "Columns"); }
         if key == "setup.video.meshRows" { return @tr("setup.video.meshRows" => "Rows"); }
@@ -2160,6 +2169,7 @@ export global Words {
         if key == "setup.video.maskShapeHint" { return @tr("setup.video.maskShapeHint" => "Redraws the mask as this shape inside the box around its points. Use Fill the screen to stretch it."); }
         if key == "setup.video.fillMask" { return @tr("setup.video.fillMask" => "Fill the screen"); }
         if key == "setup.video.shape.rectangle" { return @tr("setup.video.shape.rectangle" => "Rectangle"); }
+        if key == "setup.video.shape.square" { return @tr("setup.video.shape.square" => "Square"); }
         if key == "setup.video.shape.circle" { return @tr("setup.video.shape.circle" => "Circle"); }
         if key == "setup.video.shape.ellipse" { return @tr("setup.video.shape.ellipse" => "Ellipse"); }
         if key == "setup.video.shape.triangle" { return @tr("setup.video.shape.triangle" => "Triangle"); }
@@ -2170,6 +2180,7 @@ export global Words {
         if key == "setup.video.shape.star" { return @tr("setup.video.shape.star" => "Star"); }
         if key == "setup.video.invertMask" { return @tr("setup.video.invertMask" => "Invert"); }
         if key == "setup.video.addPoint" { return @tr("setup.video.addPoint" => "Add point"); }
+        if key == "setup.video.addPointHere" { return @tr("setup.video.addPointHere" => "Add point here"); }
         if key == "setup.video.removePoint" { return @tr("setup.video.removePoint" => "Remove point"); }
         if key == "setup.video.removeMask" { return @tr("setup.video.removeMask" => "Delete mask"); }
         if key == "setup.video.smoothMask" { return @tr("setup.video.smoothMask" => "Smooth"); }
@@ -2206,7 +2217,7 @@ export global Words {
         if key == "vj.ao.snap" { return @tr("vj.ao.snap" => "Snap"); }
         if key == "vj.ao.linked" { return @tr("vj.ao.linked" => "Linked points"); }
         if key == "vj.ao.guides" { return @tr("vj.ao.guides" => "Guides"); }
-        if key == "vj.ao.selectHint" { return @tr("vj.ao.selectHint" => "Shift-click to add or remove a shape or point. Press Esc to cancel a drag or clear the selection."); }
+        if key == "vj.ao.selectHint" { return @tr("vj.ao.selectHint" => "Double-click a line to add a point, and press Delete to remove the selected ones. Shift-click to select several. Press Esc to cancel a drag or clear the selection."); }
         if key == "vj.card.title" { return @tr("vj.card.title" => "Test card"); }
         if key == "vj.card.show" { return @tr("vj.card.show" => "Show on this slice"); }
         if key == "vj.ao.svgFormat" { return @tr("vj.ao.svgFormat" => "SVG drawing"); }
@@ -2512,6 +2523,7 @@ export global Words {
 
     // The messages of the Advanced Output that take one value.
     public pure function label1-ao(key: string, value: string) -> string {
+        if key == "setup.video.pointName" { return @tr("setup.video.pointName" => "Point {0}", value); }
         if key == "setup.video.cornerAxis.x" { return @tr("setup.video.cornerAxis.x" => "{0} X", value); }
         if key == "setup.video.cornerAxis.y" { return @tr("setup.video.cornerAxis.y" => "{0} Y", value); }
         if key == "setup.video.error" { return @tr("setup.video.error" => "The output could not open: {0}", value); }

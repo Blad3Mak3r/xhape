@@ -6,9 +6,10 @@ use std::rc::Rc;
 
 use xhape_project::VideoAsset;
 use xhape_project::mapping::{
-    Axis, CardMode, EdgeField, Fixture, FixtureOp, MAIN_SCREEN, MAX_MESH_CELLS, MappingOp, Mask,
-    MaskOp, MaskShape, NDI_DISPLAY, Numbering, RectField, SPOUT_DISPLAY, SavedFixture, Scheme,
-    ScreenOp, Size, Slice, SliceSource, TestCard, VideoScreen, tilt_of,
+    Axis, CardMode, EdgeField, FULL_CORNERS, Fixture, FixtureOp, MAIN_SCREEN, MAX_MASK_POINTS,
+    MAX_MESH_CELLS, MappingOp, Mask, MaskOp, MaskShape, NDI_DISPLAY, Numbering, RectField,
+    SPOUT_DISPLAY, SavedFixture, Scheme, ScreenOp, Size, Slice, SliceSource, TestCard, VideoScreen,
+    tilt_of,
 };
 use xhape_project::vj::Vj;
 
@@ -277,7 +278,7 @@ fn mapping(screen: &str, op: MappingOp) -> Outcome {
     )
 }
 
-fn mask(screen: &str, op: MaskOp, after: After) -> Outcome {
+pub(super) fn mask(screen: &str, op: MaskOp, after: After) -> Outcome {
     Outcome::Edit(
         Request::Mask {
             screen: screen.into(),
@@ -291,7 +292,7 @@ fn screen_op(op: ScreenOp, after: After) -> Outcome {
     Outcome::Edit(Request::Screen(op), after)
 }
 
-fn key(text: Word, on: bool, disabled: bool) -> Key {
+pub(super) fn key(text: Word, on: bool, disabled: bool) -> Key {
     Key { text, on, disabled }
 }
 
@@ -355,7 +356,7 @@ pub fn rows(selection: &Selection, ctx: &Context<'_>) -> Vec<Row> {
                     .filter(|s| !s.hidden)
                     .position(|s| s.id == item.id)
                     .unwrap_or(0);
-                slice_rows(&mut rows, &screen.id, slice, ctx);
+                slice_rows(&mut rows, &screen.id, slice, &selection.points, ctx);
                 card_rows(&mut rows, &screen.id, slice, index, ctx);
             }
         }
@@ -458,7 +459,13 @@ fn source_row(rows: &mut Vec<Row>, screen: &str, slice: &Slice, vj: &Vj) {
     );
 }
 
-fn slice_rows(rows: &mut Vec<Row>, screen: &str, slice: &Slice, ctx: &Context<'_>) {
+fn slice_rows(
+    rows: &mut Vec<Row>,
+    screen: &str,
+    slice: &Slice,
+    picked: &[usize],
+    ctx: &Context<'_>,
+) {
     let (sid, id) = (screen.to_owned(), slice.id.clone());
     rows.push(
         Row::new(
@@ -520,6 +527,7 @@ fn slice_rows(rows: &mut Vec<Row>, screen: &str, slice: &Slice, ctx: &Context<'_
     if let Some(vj) = ctx.vj {
         source_row(rows, &sid, slice, vj);
     }
+    shape_rows(rows, &sid, slice, picked, ctx);
     head(rows, "setup.video.inputValues");
     let input = slice.input;
     let fields = [
@@ -579,56 +587,12 @@ fn slice_rows(rows: &mut Vec<Row>, screen: &str, slice: &Slice, ctx: &Context<'_
         }
     });
     rows.push(turn);
-    head(rows, "setup.video.cornerValues");
-    let (of, size) = (id.clone(), ctx.display);
-    let tilt = tilt_of(&slice.corners, size.width / size.height.max(1.0));
-    let turn = angle_row(tilt, &sid, move |text| MappingOp::SetOutputRotation {
-        id: of.clone(),
-        text,
-        size,
-    });
-    rows.push(turn);
-    let names = [
-        "setup.video.cornerName.topLeft",
-        "setup.video.cornerName.topRight",
-        "setup.video.cornerName.bottomRight",
-        "setup.video.cornerName.bottomLeft",
-    ];
-    for (corner, name) in names.into_iter().enumerate() {
-        for (axis, label) in [
-            (Axis::X, "setup.video.cornerAxis.x"),
-            (Axis::Y, "setup.video.cornerAxis.y"),
-        ] {
-            let point = slice.corners[corner];
-            let (value, of) = match axis {
-                Axis::X => (point.x, ctx.display.width),
-                Axis::Y => (point.y, ctx.display.height),
-            };
-            let (sid, id, size) = (sid.clone(), id.clone(), ctx.display);
-            rows.push(
-                Row::new(
-                    Word::args(label, vec![Arg::Key(name)]),
-                    Body::Text {
-                        value: px(value, of),
-                        placeholder: None,
-                    },
-                )
-                .typing(move |text| {
-                    mapping(
-                        &sid,
-                        MappingOp::SetCornerValue {
-                            id: id.clone(),
-                            corner,
-                            axis,
-                            text: text.into(),
-                            size,
-                        },
-                    )
-                }),
-            );
-        }
+    if slice.shape.is_some() {
+        point_rows(rows, &sid, slice, picked, ctx.display);
+    } else {
+        corner_rows(rows, &sid, slice, ctx.display);
+        mesh_rows(rows, &sid, slice);
     }
-    mesh_rows(rows, &sid, slice);
     head(rows, "setup.video.softEdge");
     let edge = slice.soft_edge;
     let edges = [
@@ -687,6 +651,87 @@ fn slice_rows(rows: &mut Vec<Row>, screen: &str, slice: &Slice, ctx: &Context<'_
     );
     rows.push(Row::new(k("setup.video.blendOverlapsHint"), Body::Note));
     pixel_rows(rows, &sid, slice, ctx);
+}
+
+/// Where the corners of a slice without a shape are on the screen, which is `display` pixels.
+fn corner_rows(rows: &mut Vec<Row>, screen: &str, slice: &Slice, display: Size) {
+    head(rows, "setup.video.cornerValues");
+    let (of, size) = (slice.id.clone(), display);
+    let tilt = tilt_of(&slice.corners, size.width / size.height.max(1.0));
+    let turn = angle_row(tilt, screen, move |text| MappingOp::SetOutputRotation {
+        id: of.clone(),
+        text,
+        size,
+    });
+    rows.push(turn);
+    let names = [
+        "setup.video.cornerName.topLeft",
+        "setup.video.cornerName.topRight",
+        "setup.video.cornerName.bottomRight",
+        "setup.video.cornerName.bottomLeft",
+    ];
+    for (corner, name) in names.into_iter().enumerate() {
+        place_rows(rows, screen, slice, corner, &Arg::Key(name), display);
+    }
+}
+
+/// Where the points picked of the slice's shape are on the screen, which is `display` pixels.
+fn point_rows(rows: &mut Vec<Row>, screen: &str, slice: &Slice, picked: &[usize], display: Size) {
+    head(rows, "setup.video.pointValues");
+    if picked.is_empty() {
+        rows.push(Row::new(k("setup.video.pointValuesNote"), Body::Note));
+    }
+    for &at in picked {
+        let name = Word::with("setup.video.pointName", at + 1);
+        place_rows(rows, screen, slice, at, &Arg::Word(Box::new(name)), display);
+    }
+}
+
+/// The two fields of the place on the screen of a corner, or of a point of the shape.
+fn place_rows(
+    rows: &mut Vec<Row>,
+    screen: &str,
+    slice: &Slice,
+    corner: usize,
+    name: &Arg,
+    display: Size,
+) {
+    let points = match &slice.shape {
+        Some(shape) => shape.outputs(),
+        None => slice.corners.to_vec(),
+    };
+    let Some(&point) = points.get(corner) else {
+        return;
+    };
+    for (axis, label) in [
+        (Axis::X, "setup.video.cornerAxis.x"),
+        (Axis::Y, "setup.video.cornerAxis.y"),
+    ] {
+        let (value, of) = match axis {
+            Axis::X => (point.x, display.width),
+            Axis::Y => (point.y, display.height),
+        };
+        let (sid, id) = (screen.to_owned(), slice.id.clone());
+        rows.push(
+            Row::new(
+                Word::args(label, vec![name.clone()]),
+                Body::Text {
+                    value: px(value, of),
+                    placeholder: None,
+                },
+            )
+            .typing(move |text| {
+                let op = MappingOp::SetCornerValue {
+                    id: id.clone(),
+                    corner,
+                    axis,
+                    text: text.into(),
+                    size: display,
+                };
+                mapping(&sid, op)
+            }),
+        );
+    }
 }
 
 /// The cells of the mesh that bends the slice: 1 by 1 is none.
@@ -748,9 +793,129 @@ fn mesh_rows(rows: &mut Vec<Row>, screen: &str, slice: &Slice) {
     }
 }
 
-/// The ready-made shapes of a mask, with the key of the word for each.
-const MASK_SHAPES: [(MaskShape, &str); 9] = [
+/// The shape of the slice: a ready-made one, its points and its curves. `picked` are the points selected.
+fn shape_rows(
+    rows: &mut Vec<Row>,
+    screen: &str,
+    slice: &Slice,
+    picked: &[usize],
+    ctx: &Context<'_>,
+) {
+    head(rows, "setup.video.sliceShape");
+    let size = ctx.picture;
+    let (sid, id) = (screen.to_owned(), slice.id.clone());
+    let ask = move |op: MappingOp, after: After| {
+        let screen = sid.clone();
+        Outcome::Edit(Request::Mapping { screen, op }, after)
+    };
+    rows.push(
+        Row::new(
+            k("setup.video.maskShape"),
+            Body::Select {
+                // The last says that it is none of the ready-made ones, and sets nothing.
+                options: SHAPES
+                    .iter()
+                    .map(|(_, name)| k(name))
+                    .chain([k("setup.video.shape.free")])
+                    .collect(),
+                current: Some(
+                    slice
+                        .ready_made(size)
+                        .and_then(|shape| SHAPES.iter().position(|(s, _)| *s == shape))
+                        .unwrap_or(SHAPES.len()),
+                ),
+            },
+        )
+        .hint(k("setup.video.sliceShapeHint"))
+        .picking({
+            let (ask, id) = (ask.clone(), id.clone());
+            move |at| {
+                SHAPES.get(at).map_or(Outcome::Nothing, |(shape, _)| {
+                    let op = MappingOp::SetShape {
+                        id: id.clone(),
+                        shape: *shape,
+                        size,
+                    };
+                    ask(op, After::Points(Vec::new()))
+                })
+            }
+        }),
+    );
+    let points = slice.shape.as_ref().map_or(&[][..], |s| &s.points);
+    let count = points.len().max(FULL_CORNERS.len());
+    let curved = if picked.is_empty() {
+        !points.is_empty() && points.iter().all(|p| p.curved)
+    } else {
+        picked
+            .iter()
+            .all(|&at| points.get(at).is_some_and(|p| p.curved))
+    };
+    let label = if picked.is_empty() {
+        "setup.video.curvedLines"
+    } else {
+        "setup.video.curvedPoints"
+    };
+    rows.push(
+        Row::new(k(label), Body::Flag(curved))
+            .hint(k("setup.video.curvedHint"))
+            .flipping({
+                let (ask, id, picked) = (ask.clone(), id.clone(), picked.to_vec());
+                move |curved| {
+                    let op = MappingOp::SetCurved {
+                        id: id.clone(),
+                        points: picked.clone(),
+                        curved,
+                        size,
+                    };
+                    ask(op, After::Points(picked.clone()))
+                }
+            }),
+    );
+    let at = picked.last().copied().unwrap_or(0).min(count - 1);
+    let add: Do<()> = {
+        let (ask, id) = (ask.clone(), id.clone());
+        Rc::new(move |()| {
+            let op = MappingOp::AddShapePoint {
+                id: id.clone(),
+                after: at,
+                along: 0.5,
+                size,
+            };
+            ask(op, After::Points(vec![at + 1]))
+        })
+    };
+    let gone = picked.to_vec();
+    let remove: Do<()> = Rc::new(move |()| {
+        let op = MappingOp::RemoveShapePoints {
+            id: id.clone(),
+            points: gone.clone(),
+            size,
+        };
+        ask(op, After::Points(Vec::new()))
+    });
+    let full = count >= MAX_MASK_POINTS;
+    rows.push(
+        Row::new(
+            Word::raw(""),
+            Body::Keys(vec![
+                key(k("setup.video.addPoint"), false, full),
+                key(
+                    k("setup.video.removePoint"),
+                    false,
+                    // The points of a mesh are not those of the shape it would become.
+                    count < picked.len() + 3 || picked.is_empty() || slice.mesh.is_some(),
+                ),
+            ]),
+        )
+        .pressing(vec![add, remove]),
+    );
+    rows.push(Row::new(k("setup.video.sliceShapeNote"), Body::Note));
+}
+
+/// The ready-made shapes of a slice or a mask, with the key of the word for each.
+const SHAPES: [(MaskShape, &str); 10] = [
     (MaskShape::Rectangle, "setup.video.shape.rectangle"),
+    (MaskShape::Square, "setup.video.shape.square"),
     (MaskShape::Circle, "setup.video.shape.circle"),
     (MaskShape::Ellipse, "setup.video.shape.ellipse"),
     (MaskShape::Triangle, "setup.video.shape.triangle"),
@@ -823,7 +988,7 @@ fn mask_rows(rows: &mut Vec<Row>, screen: &str, mask_: &Mask, point: usize, disp
                 }
             }),
     );
-    let shapes = MASK_SHAPES;
+    let shapes = SHAPES;
     rows.push(
         Row::new(
             k("setup.video.maskShape"),
@@ -867,6 +1032,7 @@ fn mask_rows(rows: &mut Vec<Row>, screen: &str, mask_: &Mask, point: usize, disp
                 MaskOp::AddPoint {
                     id: id.clone(),
                     after: at,
+                    along: 0.5,
                 },
                 After::Points(vec![point + 1]),
             ),
@@ -874,9 +1040,9 @@ fn mask_rows(rows: &mut Vec<Row>, screen: &str, mask_: &Mask, point: usize, disp
         Some((
             key(k("setup.video.removePoint"), false, mask_.points.len() <= 3),
             op(
-                MaskOp::RemovePoint {
+                MaskOp::RemovePoints {
                     id: id.clone(),
-                    index: at,
+                    points: vec![at],
                 },
                 After::Points(vec![point.saturating_sub(1)]),
             ),
