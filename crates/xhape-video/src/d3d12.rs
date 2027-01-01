@@ -4,7 +4,7 @@
 //! FFmpeg's header (`hwcontext_d3d12va.h`) is not bound by `ffmpeg-sys-next`, so the three structs
 //! read here are declared by hand, as the header has them.
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::ffi::c_void;
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
@@ -29,12 +29,13 @@ use windows::Win32::Graphics::Dxgi::{
     IDXGIAdapter1, IDXGIFactory6,
 };
 use windows::Win32::Media::MediaFoundation::{
-    D3D12_FEATURE_DATA_VIDEO_DECODE_SUPPORT, D3D12_FEATURE_VIDEO_DECODE_SUPPORT,
+    D3D12_FEATURE_DATA_VIDEO_DECODE_SUPPORT, D3D12_FEATURE_DATA_VIDEO_DECODER_HEAP_SIZE,
+    D3D12_FEATURE_VIDEO_DECODE_SUPPORT, D3D12_FEATURE_VIDEO_DECODER_HEAP_SIZE,
     D3D12_VIDEO_DECODE_CONFIGURATION, D3D12_VIDEO_DECODE_PROFILE_AV1_PROFILE0,
     D3D12_VIDEO_DECODE_PROFILE_H264, D3D12_VIDEO_DECODE_PROFILE_HEVC_MAIN,
     D3D12_VIDEO_DECODE_PROFILE_HEVC_MAIN10, D3D12_VIDEO_DECODE_PROFILE_VP9,
     D3D12_VIDEO_DECODE_PROFILE_VP9_10BIT_PROFILE2, D3D12_VIDEO_DECODE_SUPPORT_FLAG_SUPPORTED,
-    ID3D12VideoDevice,
+    D3D12_VIDEO_DECODER_HEAP_DESC, ID3D12VideoDevice,
 };
 use windows::Win32::System::Threading::WaitForSingleObject;
 use windows::core::{Interface, PCWSTR, s};
@@ -74,9 +75,9 @@ const _: () = assert!(size_of::<DeviceContext>() == 48 && size_of::<Frame>() == 
 /// How long a frame's decode may take to finish before it is copied the slow way instead.
 const WAIT_MS: u32 = 1000;
 
-/// The device that decodes, on the adapter of the screens (before there is one, the high performance one).
-fn decoding_device() -> Option<ID3D12Device> {
-    // SAFETY: plain DXGI and D3D12 calls with valid arguments.
+/// The adapter that decodes: that of the screens, or before there is one the high performance one.
+fn decoding_adapter() -> Option<IDXGIAdapter1> {
+    // SAFETY: plain DXGI calls with valid arguments.
     unsafe {
         let factory: IDXGIFactory6 = CreateDXGIFactory2(DXGI_CREATE_FACTORY_FLAGS(0)).ok()?;
         // With two graphics cards the first one of DXGI may not be the one wgpu drew the screens on.
@@ -87,47 +88,64 @@ fn decoding_device() -> Option<ID3D12Device> {
             };
             factory.EnumAdapterByLuid(luid).ok()
         });
-        let adapter: IDXGIAdapter1 = match screens {
-            Some(adapter) => adapter,
+        match screens {
+            Some(adapter) => Some(adapter),
             None => factory
                 .EnumAdapterByGpuPreference(0, DXGI_GPU_PREFERENCE_HIGH_PERFORMANCE)
-                .ok()?,
-        };
-        if xhape_core::independent_devices() {
-            own_device(&adapter)
-        } else {
-            let mut device: Option<ID3D12Device> = None;
-            D3D12CreateDevice(&adapter, D3D_FEATURE_LEVEL_11_0, &mut device).ok()?;
-            device
+                .ok(),
         }
     }
 }
 
+/// The device that decodes on `adapter`.
+fn decoding_device(adapter: &IDXGIAdapter1) -> Option<ID3D12Device> {
+    if xhape_core::independent_devices() {
+        return own_device(adapter);
+    }
+    let mut device: Option<ID3D12Device> = None;
+    // SAFETY: a plain D3D12 call with valid arguments.
+    unsafe { D3D12CreateDevice(adapter, D3D_FEATURE_LEVEL_11_0, &mut device).ok()? };
+    device
+}
+
 /// Whether the card decodes `codec` in pictures of `width` by `height`, `wide` when they have 10 bits. Asked before a
-/// file is opened: a decoder made for a size that the card does not take can make Windows remove the device,
-/// which is the one of every file open. A codec not known here is left to FFmpeg, which checks it too.
+/// file is opened: Windows removes the device of a decoder whose size the card does not take, which is the one of
+/// every file open. A codec not known here is left to FFmpeg, which checks it too.
 pub(crate) fn takes(codec: Id, wide: bool, width: u32, height: u32) -> bool {
-    let profile = match (codec, wide) {
-        (Id::H264, false) => D3D12_VIDEO_DECODE_PROFILE_H264,
-        (Id::HEVC, false) => D3D12_VIDEO_DECODE_PROFILE_HEVC_MAIN,
-        (Id::HEVC, true) => D3D12_VIDEO_DECODE_PROFILE_HEVC_MAIN10,
-        (Id::VP9, false) => D3D12_VIDEO_DECODE_PROFILE_VP9,
-        (Id::VP9, true) => D3D12_VIDEO_DECODE_PROFILE_VP9_10BIT_PROFILE2,
-        (Id::AV1, _) => D3D12_VIDEO_DECODE_PROFILE_AV1_PROFILE0,
+    /// The answers so far, by adapter, profile, width and height: a question takes some 30 ms.
+    static ANSWERS: Mutex<BTreeMap<(u64, u128, u32, u32), bool>> = Mutex::new(BTreeMap::new());
+
+    let (profile, references) = match (codec, wide) {
+        (Id::H264, false) => (D3D12_VIDEO_DECODE_PROFILE_H264, 16),
+        (Id::HEVC, false) => (D3D12_VIDEO_DECODE_PROFILE_HEVC_MAIN, 16),
+        (Id::HEVC, true) => (D3D12_VIDEO_DECODE_PROFILE_HEVC_MAIN10, 16),
+        (Id::VP9, false) => (D3D12_VIDEO_DECODE_PROFILE_VP9, 8),
+        (Id::VP9, true) => (D3D12_VIDEO_DECODE_PROFILE_VP9_10BIT_PROFILE2, 8),
+        (Id::AV1, _) => (D3D12_VIDEO_DECODE_PROFILE_AV1_PROFILE0, 8),
         _ => return true,
     };
-    let Some(video) = decoding_device().and_then(|device| device.cast::<ID3D12VideoDevice>().ok())
-    else {
+    let Some(adapter) = decoding_adapter() else {
         return false;
     };
-    let mut support = D3D12_FEATURE_DATA_VIDEO_DECODE_SUPPORT {
+    // SAFETY: the adapter is valid.
+    let Ok(desc) = (unsafe { adapter.GetDesc1() }) else {
+        return false;
+    };
+    let luid = luid_bits(desc.AdapterLuid);
+    // AV1 has one profile for 8 and 10 bits, which take the same sizes.
+    let question = (luid, profile.to_u128(), width, height);
+    let mut answers = ANSWERS.lock().unwrap_or_else(PoisonError::into_inner);
+    if let Some(&answer) = answers.get(&question) {
+        return answer;
+    }
+    let heap = D3D12_VIDEO_DECODER_HEAP_DESC {
         Configuration: D3D12_VIDEO_DECODE_CONFIGURATION {
             DecodeProfile: profile,
             ..Default::default()
         },
-        Width: width,
-        Height: height,
-        DecodeFormat: if wide {
+        DecodeWidth: width,
+        DecodeHeight: height,
+        Format: if wide {
             DXGI_FORMAT_P010
         } else {
             DXGI_FORMAT_NV12
@@ -137,23 +155,68 @@ pub(crate) fn takes(codec: Id, wide: bool, width: u32, height: u32) -> bool {
             Numerator: 0,
             Denominator: 1,
         },
+        MaxDecodePictureBufferCount: references,
         ..Default::default()
     };
-    // SAFETY: `support` is the structure of this feature, with its size.
-    let asked = unsafe {
-        video.CheckFeatureSupport(
-            D3D12_FEATURE_VIDEO_DECODE_SUPPORT,
-            (&raw mut support).cast(),
-            size_of_val(&support) as u32,
-        )
+    // No device, no answer: that may change.
+    let Some(answer) = ask(&adapter, heap) else {
+        return false;
     };
-    asked.is_ok() && support.SupportFlags.0 & D3D12_VIDEO_DECODE_SUPPORT_FLAG_SUPPORTED.0 != 0
+    answers.insert(question, answer);
+    answer
+}
+
+/// Whether the card makes a decoder with the memory of `heap`; `None` without a device to ask.
+///
+/// NVIDIA (RTX 4080) says that it supports every size up to 16384. What tells the sizes it really takes is the
+/// memory they need, and for one that it does not take that question too has Windows remove the device: it is
+/// put to a device of its own, thrown away after. Where a process has a single device it is not put.
+fn ask(adapter: &IDXGIAdapter1, heap: D3D12_VIDEO_DECODER_HEAP_DESC) -> Option<bool> {
+    let apart = xhape_core::independent_devices();
+    let device = if apart {
+        new_device(adapter)
+    } else {
+        decoding_device(adapter)
+    }?;
+    let video: ID3D12VideoDevice = device.cast().ok()?;
+    let mut support = D3D12_FEATURE_DATA_VIDEO_DECODE_SUPPORT {
+        Configuration: heap.Configuration,
+        Width: heap.DecodeWidth,
+        Height: heap.DecodeHeight,
+        DecodeFormat: heap.Format,
+        FrameRate: heap.FrameRate,
+        ..Default::default()
+    };
+    let mut size = D3D12_FEATURE_DATA_VIDEO_DECODER_HEAP_SIZE {
+        VideoDecoderHeapDesc: heap,
+        ..Default::default()
+    };
+    // SAFETY: each structure is that of its feature, given with its size.
+    unsafe {
+        let supported = video
+            .CheckFeatureSupport(
+                D3D12_FEATURE_VIDEO_DECODE_SUPPORT,
+                (&raw mut support).cast(),
+                size_of_val(&support) as u32,
+            )
+            .is_ok()
+            && support.SupportFlags.0 & D3D12_VIDEO_DECODE_SUPPORT_FLAG_SUPPORTED.0 != 0;
+        if !supported || !apart {
+            return Some(supported);
+        }
+        let asked = video.CheckFeatureSupport(
+            D3D12_FEATURE_VIDEO_DECODER_HEAP_SIZE,
+            (&raw mut size).cast(),
+            size_of_val(&size) as u32,
+        );
+        Some(asked.is_ok() && device.GetDeviceRemovedReason().is_ok())
+    }
 }
 
 /// A D3D12VA device on [`decoding_device`], whose frames can be shared with other devices: the heaps of
 /// FFmpeg's frames take the device's heap flags.
 pub(crate) fn device() -> Option<*mut AVBufferRef> {
-    let device = decoding_device()?;
+    let device = decoding_device(&decoding_adapter()?)?;
     // SAFETY: the context is not initialised yet, so its fields are the caller's to set; it takes
     // over the device reference (and releases it when initialising fails).
     unsafe {
@@ -190,6 +253,16 @@ fn own_device(adapter: &IDXGIAdapter1) -> Option<ID3D12Device> {
         {
             return Some(device.clone());
         }
+        let device = new_device(adapter);
+        decoding.clone_from(&device);
+        device
+    }
+}
+
+/// A device on `adapter` independent of every other.
+fn new_device(adapter: &IDXGIAdapter1) -> Option<ID3D12Device> {
+    // SAFETY: plain D3D12 calls with valid arguments.
+    unsafe {
         let mut config: Option<ID3D12SDKConfiguration1> = None;
         D3D12GetInterface(&CLSID_D3D12SDKConfiguration, &mut config).ok()?;
         // Version 1 is older than any: Windows takes its own runtime, as for the screens.
@@ -198,9 +271,12 @@ fn own_device(adapter: &IDXGIAdapter1) -> Option<ID3D12Device> {
         factory
             .CreateDevice(adapter, D3D_FEATURE_LEVEL_11_0, &mut device)
             .ok()?;
-        decoding.clone_from(&device);
         device
     }
+}
+
+fn luid_bits(luid: LUID) -> u64 {
+    (u64::from(luid.HighPart as u32) << 32) | u64::from(luid.LowPart)
 }
 
 /// Ids of the textures shared so far.
@@ -457,7 +533,7 @@ fn make_handle(texture: &ID3D12Resource) -> Option<Arc<Handle>> {
         Some(Arc::new(Handle {
             raw: raw.0 as isize,
             key: NEXT_KEY.fetch_add(1, Ordering::Relaxed),
-            luid: (u64::from(luid.HighPart as u32) << 32) | u64::from(luid.LowPart),
+            luid: luid_bits(luid),
         }))
     }
 }
