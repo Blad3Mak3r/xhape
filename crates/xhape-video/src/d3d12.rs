@@ -9,6 +9,7 @@ use std::ffi::c_void;
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 
+use ffmpeg_next::codec::Id;
 use ffmpeg_next::ffi::{
     AVBufferRef, AVFrame, AVHWDeviceContext, AVHWDeviceType, AVPixelFormat, av_buffer_unref,
     av_frame_clone, av_frame_free, av_hwdevice_ctx_alloc, av_hwdevice_ctx_init,
@@ -22,10 +23,18 @@ use windows::Win32::Graphics::Direct3D12::{
     D3D12_RESOURCE_FLAG_ALLOW_SIMULTANEOUS_ACCESS, D3D12CreateDevice, D3D12GetInterface,
     ID3D12Device, ID3D12DeviceFactory, ID3D12Fence, ID3D12Resource, ID3D12SDKConfiguration1,
 };
-use windows::Win32::Graphics::Dxgi::Common::{DXGI_FORMAT_NV12, DXGI_FORMAT_P010};
+use windows::Win32::Graphics::Dxgi::Common::{DXGI_FORMAT_NV12, DXGI_FORMAT_P010, DXGI_RATIONAL};
 use windows::Win32::Graphics::Dxgi::{
     CreateDXGIFactory2, DXGI_CREATE_FACTORY_FLAGS, DXGI_GPU_PREFERENCE_HIGH_PERFORMANCE,
     IDXGIAdapter1, IDXGIFactory6,
+};
+use windows::Win32::Media::MediaFoundation::{
+    D3D12_FEATURE_DATA_VIDEO_DECODE_SUPPORT, D3D12_FEATURE_VIDEO_DECODE_SUPPORT,
+    D3D12_VIDEO_DECODE_CONFIGURATION, D3D12_VIDEO_DECODE_PROFILE_AV1_PROFILE0,
+    D3D12_VIDEO_DECODE_PROFILE_H264, D3D12_VIDEO_DECODE_PROFILE_HEVC_MAIN,
+    D3D12_VIDEO_DECODE_PROFILE_HEVC_MAIN10, D3D12_VIDEO_DECODE_PROFILE_VP9,
+    D3D12_VIDEO_DECODE_PROFILE_VP9_10BIT_PROFILE2, D3D12_VIDEO_DECODE_SUPPORT_FLAG_SUPPORTED,
+    ID3D12VideoDevice,
 };
 use windows::Win32::System::Threading::WaitForSingleObject;
 use windows::core::{Interface, PCWSTR, s};
@@ -65,11 +74,10 @@ const _: () = assert!(size_of::<DeviceContext>() == 48 && size_of::<Frame>() == 
 /// How long a frame's decode may take to finish before it is copied the slow way instead.
 const WAIT_MS: u32 = 1000;
 
-/// A D3D12VA device on the adapter of the screens (before there is one, the high performance one) whose frames can
-/// be shared with other devices: the heaps of FFmpeg's frames take the device's heap flags.
-pub(crate) fn device() -> Option<*mut AVBufferRef> {
+/// The device that decodes, on the adapter of the screens (before there is one, the high performance one).
+fn decoding_device() -> Option<ID3D12Device> {
     // SAFETY: plain DXGI and D3D12 calls with valid arguments.
-    let device = unsafe {
+    unsafe {
         let factory: IDXGIFactory6 = CreateDXGIFactory2(DXGI_CREATE_FACTORY_FLAGS(0)).ok()?;
         // With two graphics cards the first one of DXGI may not be the one wgpu drew the screens on.
         let screens = xhape_core::screens_adapter().and_then(|luid| {
@@ -86,13 +94,66 @@ pub(crate) fn device() -> Option<*mut AVBufferRef> {
                 .ok()?,
         };
         if xhape_core::independent_devices() {
-            own_device(&adapter)?
+            own_device(&adapter)
         } else {
             let mut device: Option<ID3D12Device> = None;
             D3D12CreateDevice(&adapter, D3D_FEATURE_LEVEL_11_0, &mut device).ok()?;
-            device?
+            device
         }
+    }
+}
+
+/// Whether the card decodes `codec` in pictures of `width` by `height`, `wide` when they have 10 bits. Asked before a
+/// file is opened: a decoder made for a size that the card does not take can make Windows remove the device,
+/// which is the one of every file open. A codec not known here is left to FFmpeg, which checks it too.
+pub(crate) fn takes(codec: Id, wide: bool, width: u32, height: u32) -> bool {
+    let profile = match (codec, wide) {
+        (Id::H264, false) => D3D12_VIDEO_DECODE_PROFILE_H264,
+        (Id::HEVC, false) => D3D12_VIDEO_DECODE_PROFILE_HEVC_MAIN,
+        (Id::HEVC, true) => D3D12_VIDEO_DECODE_PROFILE_HEVC_MAIN10,
+        (Id::VP9, false) => D3D12_VIDEO_DECODE_PROFILE_VP9,
+        (Id::VP9, true) => D3D12_VIDEO_DECODE_PROFILE_VP9_10BIT_PROFILE2,
+        (Id::AV1, _) => D3D12_VIDEO_DECODE_PROFILE_AV1_PROFILE0,
+        _ => return true,
     };
+    let Some(video) = decoding_device().and_then(|device| device.cast::<ID3D12VideoDevice>().ok())
+    else {
+        return false;
+    };
+    let mut support = D3D12_FEATURE_DATA_VIDEO_DECODE_SUPPORT {
+        Configuration: D3D12_VIDEO_DECODE_CONFIGURATION {
+            DecodeProfile: profile,
+            ..Default::default()
+        },
+        Width: width,
+        Height: height,
+        DecodeFormat: if wide {
+            DXGI_FORMAT_P010
+        } else {
+            DXGI_FORMAT_NV12
+        },
+        // Not known, as FFmpeg gives it.
+        FrameRate: DXGI_RATIONAL {
+            Numerator: 0,
+            Denominator: 1,
+        },
+        ..Default::default()
+    };
+    // SAFETY: `support` is the structure of this feature, with its size.
+    let asked = unsafe {
+        video.CheckFeatureSupport(
+            D3D12_FEATURE_VIDEO_DECODE_SUPPORT,
+            (&raw mut support).cast(),
+            size_of_val(&support) as u32,
+        )
+    };
+    asked.is_ok() && support.SupportFlags.0 & D3D12_VIDEO_DECODE_SUPPORT_FLAG_SUPPORTED.0 != 0
+}
+
+/// A D3D12VA device on [`decoding_device`], whose frames can be shared with other devices: the heaps of
+/// FFmpeg's frames take the device's heap flags.
+pub(crate) fn device() -> Option<*mut AVBufferRef> {
+    let device = decoding_device()?;
     // SAFETY: the context is not initialised yet, so its fields are the caller's to set; it takes
     // over the device reference (and releases it when initialising fails).
     unsafe {
@@ -407,7 +468,7 @@ mod tests {
     use windows::Win32::Graphics::Dxgi::{CreateDXGIFactory1, IDXGIFactory1};
     use windows::core::Interface;
 
-    use super::{MOST_OPEN, Sharer, has_room, own_device};
+    use super::{Id, MOST_OPEN, Sharer, has_room, own_device, takes};
 
     #[test]
     fn the_files_should_share_a_device_until_windows_removes_it() {
@@ -425,6 +486,14 @@ mod tests {
             first.cast::<ID3D12Device5>().unwrap().RemoveDevice();
             let second = own_device(&adapter).expect("a new device while the old one is held");
             assert!(second != first && second.GetDeviceRemovedReason().is_ok());
+        }
+    }
+
+    #[test]
+    fn a_size_no_card_decodes_should_not_be_taken() {
+        // Without a card that decodes (CI) nothing is taken.
+        for codec in [Id::H264, Id::HEVC, Id::VP9, Id::AV1] {
+            assert!(!takes(codec, false, 32_768, 1_080), "{codec:?}");
         }
     }
 

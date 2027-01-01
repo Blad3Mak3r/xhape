@@ -91,6 +91,28 @@ fn d3d12_device() -> Option<*mut ffmpeg_next::ffi::AVBufferRef> {
         .flatten()
 }
 
+/// Whether the card decodes the video of `context` with D3D12VA (see [`crate::d3d12::takes`]).
+#[cfg(windows)]
+fn d3d12_takes(context: &CodecContext) -> bool {
+    // SAFETY: the context is valid; these are plain fields, and the descriptors are static.
+    let (width, height, depth) = unsafe {
+        let raw = context.as_ptr();
+        let format = ffmpeg_next::ffi::av_pix_fmt_desc_get((*raw).pix_fmt).as_ref();
+        (
+            (*raw).width,
+            (*raw).height,
+            format.map_or(8, |format| format.comp[0].depth),
+        )
+    };
+    let side = |side| u32::try_from(side).unwrap_or(0);
+    crate::d3d12::takes(context.id(), depth > 8, side(width), side(height))
+}
+
+#[cfg(not(windows))]
+fn d3d12_takes(_: &CodecContext) -> bool {
+    false
+}
+
 /// FFmpeg's D3D12VA device type, which only Windows uses (older FFmpeg headers do not have it).
 #[cfg(windows)]
 fn d3d12_kind() -> Option<AVHWDeviceType> {
@@ -1140,8 +1162,10 @@ fn open_decoder(
 ) -> Result<(decoder::Video, Decoding), VideoError> {
     let mut context = CodecContext::from_parameters(parameters.clone())?;
     threaded(&mut context);
-    let try_d3d12 =
-        d3d12 && (codec::version() >= AVCODEC_9_1 || !coded_beyond_texture(&parameters));
+    let try_d3d12 = accelerate
+        && d3d12
+        && (codec::version() >= AVCODEC_9_1 || !coded_beyond_texture(&parameters))
+        && d3d12_takes(&context);
     let device = (accelerate && !gpu_cannot_decode(&context))
         .then(|| gpu_device(context.id(), try_d3d12))
         .flatten();
