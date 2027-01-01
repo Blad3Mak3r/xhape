@@ -229,7 +229,7 @@ a file read back into its own show uses first. Sources stay as they are (MIDI po
 channel, key). Import resolves positions in the open show and **skips what does not fit** (a layer that is not there, an
 effect setting the effect in that slot lacks); the notice says "12 imported, 3 skipped, 0 kept".
 
-When an incoming mapping would overwrite one the show has (the same source, or the same target) a dialog lists every
+When an incoming mapping would overwrite one the show has (the same source, or the same target with the same kind of source: MIDI, OSC, DMX or key) a dialog lists every
 conflict (source, what it drives now, what it would drive) with a choice for each, **Overwrite** or **Keep mine**, and
 four actions: **Overwrite all**, **Keep existing** (import only what does not clash), **Replace all mappings** (wipe the
 show's mappings and links, then import) and **Cancel**. Without conflicts it imports at once. The import is one undo

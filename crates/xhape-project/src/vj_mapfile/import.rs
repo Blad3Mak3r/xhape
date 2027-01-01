@@ -34,7 +34,8 @@ fn park(vj: &mut Vj, incoming: &FileMapping, id: String) -> bool {
         return false;
     }
     vj.mappings.retain(|m| {
-        !m.source.matches(&incoming.source) && m.place.as_ref() != Some(&incoming.target)
+        let same_slot = m.place.as_ref() == Some(&incoming.target);
+        !m.source.matches(&incoming.source) && !(same_slot && m.source.same_kind(&incoming.source))
     });
     if vj.mappings.len() >= MAX_MAPPINGS {
         return false;
@@ -73,7 +74,7 @@ pub fn plan(vj: &Vj, file: &MapFile) -> ImportPlan {
             !(file.park && m.parked)
                 && (m.source == incoming.source
                     || file.park && m.source.matches(&incoming.source)
-                    || m.target == target)
+                    || m.target == target && m.source.same_kind(&incoming.source))
         });
         if let Some(existing) = existing {
             plan.conflicts.push(Conflict {
@@ -380,6 +381,38 @@ mod tests {
             }
         );
         assert_eq!(into.vj.mappings.len(), 2);
+    }
+
+    #[test]
+    fn a_file_should_add_to_a_target_driven_by_another_kind_of_source() {
+        let mut into = show("b");
+        let key = Source::Key {
+            code: "KeyS".into(),
+            ctrl: false,
+            alt: false,
+            shift: false,
+            meta: false,
+        };
+        let target = resolve(&into.vj, &file().mappings[0]).unwrap();
+        apply(
+            &mut into,
+            VjOp::AddMapping {
+                source: key.clone(),
+                target: target.clone(),
+            },
+        );
+
+        assert!(plan(&into.vj, &file()).conflicts.is_empty());
+        import(&mut into.vj, &file(), &ImportChoice::default(), ids());
+
+        let on_target: Vec<_> = into
+            .vj
+            .mappings
+            .iter()
+            .filter(|m| m.target == target)
+            .map(|m| m.source.clone())
+            .collect();
+        assert_eq!(on_target, [key, cc(1)]);
     }
 
     #[test]

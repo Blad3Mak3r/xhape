@@ -26,7 +26,7 @@ fn learning_should_replace_by_source_and_by_target_and_keep_the_options() {
     .unwrap();
 
     add(&mut project, cc(2), opacity.clone());
-    assert_eq!(project.vj.mappings.len(), 1, "a target has one source");
+    assert_eq!(project.vj.mappings.len(), 1, "a target has one MIDI source");
     assert_eq!(project.vj.mappings[0].source, cc(2));
     assert_eq!(
         (project.vj.mappings[0].min, project.vj.mappings[0].invert),
@@ -37,6 +37,55 @@ fn learning_should_replace_by_source_and_by_target_and_keep_the_options() {
     add(&mut project, cc(2), master.clone());
     assert_eq!(project.vj.mappings.len(), 1, "a source has one target");
     assert_eq!(project.vj.mappings[0].target, master);
+}
+
+#[test]
+fn a_target_should_keep_one_source_of_each_kind() {
+    let mut project = show();
+    let clip = Target::ClipLaunch {
+        clip: with_generator(&mut project),
+    };
+    let osc = Source::Osc {
+        address: "/strobe".into(),
+    };
+    for source in [
+        key("KeyS", false),
+        artnet(0, 5, None),
+        cc(1),
+        osc.clone(),
+        artnet(0, 6, None),
+    ] {
+        apply(
+            &mut project,
+            VjOp::AddMapping {
+                source,
+                target: clip.clone(),
+            },
+        )
+        .unwrap();
+    }
+    let sources: Vec<_> = project.vj.mappings.iter().map(|m| &m.source).collect();
+    assert_eq!(
+        sources,
+        [&key("KeyS", false), &cc(1), &osc, &artnet(0, 6, None)],
+        "only the other DMX channel was replaced"
+    );
+    project.validate().unwrap();
+
+    let mut held = HashSet::new();
+    for source in [key("KeyS", false), artnet(0, 6, None)] {
+        for (down, command) in [(true, Command::Press), (false, Command::Release)] {
+            let heard = Heard {
+                source: source.clone(),
+                level: f32::from(u8::from(down)),
+                down,
+            };
+            assert_eq!(
+                react(&project.vj, &heard, &mut held),
+                [(clip.clone(), command)]
+            );
+        }
+    }
 }
 
 #[test]
