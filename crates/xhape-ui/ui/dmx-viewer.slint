@@ -1,13 +1,21 @@
 import { Theme } from "theme.slint";
-import { Field, Lamp, LampState, MenuEntry, Select } from "widgets.slint";
+import { Field, Lamp, LampState, MenuEntry, Select, TipBubble } from "widgets.slint";
 
-// A channel: its number over its value, and the level as a fill from the bottom.
+component MappedMark inherits Rectangle {
+    width: 6px; height: 6px;
+    background: Theme.phosphor;
+}
+
+// A channel: its number over its value, and the level as a fill from the bottom. One that drives something of the show
+// has the outline and the square of a mapped control, and says what on hover.
 component DmxCell inherits Rectangle {
     in property <int> channel;
     in property <int> level;
+    in property <string> use;
     background: Theme.screen;
     accessible-role: text;
     accessible-label: "\{root.channel}: \{root.level}";
+    accessible-description: root.use;
     Rectangle {
         y: parent.height - self.height;
         height: parent.height * root.level / 255;
@@ -27,6 +35,11 @@ component DmxCell inherits Rectangle {
         font-size: Theme.text-status; font-family: Theme.font-measure;
         accessible-role: none;
     }
+    if root.use != "": Rectangle {
+        border-width: 1px; border-color: Theme.phosphor;
+        MappedMark { x: parent.width - self.width - 3px; y: 3px; }
+        Tooltip { TipBubble { text: root.use; } }
+    }
 }
 
 // The DMX channels the Art-Net input hears, one universe at a time.
@@ -34,6 +47,9 @@ export component DmxViewer inherits VerticalLayout {
     in property <[MenuEntry]> universes;
     in property <int> current: -1;
     in property <[int]> levels;
+    /// What each channel drives, empty for one that drives nothing.
+    in property <[string]> uses;
+    in property <bool> mapped;
     in property <string> sender;
     in property <string> packets;
     in property <bool> silent;
@@ -77,6 +93,14 @@ export component DmxViewer inherits VerticalLayout {
             }
         }
     }
+    if root.universes.length > 0 && root.mapped: HorizontalLayout {
+        alignment: start; spacing: Theme.space-sm;
+        VerticalLayout { alignment: center; MappedMark { } }
+        Text {
+            text: @tr("prefs.dmxView.mapped" => "Assigned in this show: point at the channel to see what it controls");
+            color: Theme.ink-dim; font-size: Theme.text-status; vertical-alignment: center;
+        }
+    }
     if root.universes.length > 0: grid := Rectangle {
         private property <length> cell: self.width / root.columns;
         height: ceil(root.levels.length / root.columns) * 36px + 1px;
@@ -87,6 +111,7 @@ export component DmxViewer inherits VerticalLayout {
             height: 35px;
             channel: i + 1;
             level: level;
+            use: root.uses[i];
         }
     }
 }

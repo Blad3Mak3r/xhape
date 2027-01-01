@@ -151,7 +151,9 @@ a bad interface address). An optional **universe** keeps only that Port-Address.
 **Channels received.** While the input listens, the same page shows the DMX that arrives: every channel of a universe with
 its number, its value from 0 to 255 and a fill as high as the level, the address of the sender and the packets counted. With
 several universes, **Universe shown** picks one of those heard; it changes only what you see, never what the mappings
-hear. A universe that sends nothing for 5 seconds reads **No signal** and keeps its last values.
+hear. A universe that sends nothing for 5 seconds reads **No signal** and keeps its last values. A channel
+that a mapping of the show uses has a green outline and a square, and pointing at it says what it drives; a 16-bit mapping
+marks both of its channels.
 
 Only **ArtDmx** (opcode `0x5000`, Art-Net 4 header `Art-Net\0`, protocol 14 or later) is read; polls, replies, other
 opcodes and cut or malformed packets are ignored. A universe is its 15-bit **Port-Address** (net, sub-net, universe),

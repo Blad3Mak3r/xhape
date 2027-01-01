@@ -13591,6 +13591,10 @@ msgctxt "prefs.dmxView.live"
 msgid "Receiving from {} · {} packets"
 msgstr "Recibiendo de {} · {} paquetes"
 
+msgctxt "prefs.dmxView.mapped"
+msgid "Assigned in this show: point at the channel to see what it controls"
+msgstr "Asignado en este show: pasa el ratón por el canal para ver qué controla"
+
 msgctxt "prefs.timecodeHint"
 msgid "Where the timecode that an external device sends comes in."
 msgstr "Por dónde entra el código de tiempo que envía un dispositivo externo."

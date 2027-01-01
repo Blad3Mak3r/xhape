@@ -64,6 +64,9 @@ export component PreferencesWindow inherits BaseWindow {
     in property <[MenuEntry]> dmx-universes;
     in property <int> dmx-current: -1;
     in property <[int]> dmx-levels;
+    in property <[string]> dmx-uses;
+    /// Some channel of the universe shown drives something.
+    in property <bool> dmx-mapped;
     in property <string> dmx-sender;
     in property <string> dmx-packets;
     in property <bool> dmx-silent;
@@ -382,6 +385,8 @@ export component PreferencesWindow inherits BaseWindow {
                             universes: root.dmx-universes;
                             current: root.dmx-current;
                             levels: root.dmx-levels;
+                            uses: root.dmx-uses;
+                            mapped: root.dmx-mapped;
                             sender: root.dmx-sender;
                             packets: root.dmx-packets;
                             silent: root.dmx-silent;

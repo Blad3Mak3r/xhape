@@ -7,7 +7,9 @@ use slint::winit_030::WinitWindowAccessor;
 use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel};
 use std::sync::atomic::{AtomicI32, Ordering};
 use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 use xhape_app::control::bindings;
+use xhape_app::vj_view::inspector::dmx_uses;
 use xhape_app::{
     App,
     control::{ControlPrefs, ControlView, LinkState},
@@ -1036,6 +1038,30 @@ fn draw_dmx(w: &Window, levels: &VecModel<i32>, view: Option<DmxView>) {
     }
 }
 
+/// How often the DMX viewer reads the mappings again: they can be learned while it is open.
+const DMX_USES: Duration = Duration::from_secs(1);
+
+/// Shows what each channel of `universe` drives in `project`.
+fn draw_dmx_uses(w: &Window, project: &xhape_project::Project, universe: u16) {
+    let words = w.global::<Words>();
+    let plain = |key: &str| words.invoke_label(key.into()).to_string();
+    let with = |key: &str, value: &str| words.invoke_label1(key.into(), value.into()).to_string();
+    let mut uses =
+        vec![SharedString::default(); usize::from(xhape_project::vj_mapping::DMX_CHANNELS)];
+    let driven = dmx_uses(&project.vj, &project.videos, universe);
+    w.set_dmx_mapped(!driven.is_empty());
+    for (channel, targets) in driven {
+        let said: Vec<_> = targets.iter().map(|t| t.text(&plain, &with)).collect();
+        if let Some(slot) = uses.get_mut(usize::from(channel).wrapping_sub(1)) {
+            *slot = said.join("\n").into();
+        }
+    }
+    // A new model would close the tip under the pointer.
+    if !w.get_dmx_uses().iter().eq(uses.iter().cloned()) {
+        w.set_dmx_uses(ModelRc::from(uses.as_slice()));
+    }
+}
+
 fn signal_row(kind: &str, slot: Option<u32>) -> crate::ProjectRoute {
     crate::ProjectRoute {
         kind: "signal".into(),
@@ -1688,6 +1714,7 @@ pub fn create(
         mode: Some(if vj.is_some() { Mode::Vj } else { Mode::Cue }),
         ..Default::default()
     }));
+    let mapped = vj.clone();
     let output = w.global::<crate::ProjectOutputs>();
     let owner = editor.clone();
     let backend = app.clone();
@@ -1884,16 +1911,24 @@ pub fn create(
     });
     let levels = std::rc::Rc::new(VecModel::default());
     w.set_dmx_levels(levels.clone().into());
+    // The universe whose mappings are shown, and when they were read.
+    let drawn = std::cell::Cell::new(None::<(u16, Instant)>);
     let weak = w.as_weak();
     let backend = app.clone();
     w.on_read_dmx(move || {
         // The window is hidden, not dropped, when it is closed.
         if let Some(w) = weak.upgrade().filter(|w| w.window().is_visible()) {
-            draw_dmx(
-                &w,
-                &levels,
-                backend.dmx_view(w.get_dmx_wanted().parse().ok()),
-            );
+            let view = backend.dmx_view(w.get_dmx_wanted().parse().ok());
+            if let Some(universe) = view.as_ref().map(|view| view.universe)
+                && let Some(vj) = mapped.as_ref().and_then(|vj| vj.upgrade())
+                && drawn
+                    .get()
+                    .is_none_or(|(of, at)| of != universe || at.elapsed() >= DMX_USES)
+            {
+                draw_dmx_uses(&w, &vj.project(), universe);
+                drawn.set(Some((universe, Instant::now())));
+            }
+            draw_dmx(&w, &levels, view);
         }
     });
     let weak = w.as_weak();
@@ -2101,6 +2136,19 @@ mod tests {
         assert_eq!(shown(), vec![0, 129, 255]);
         draw_dmx(&w, &levels, Some(heard(0, &[5])));
         assert_eq!((w.get_dmx_current(), shown()), (0, vec![5]));
+        let mut project = xhape_project::Project::new("Show", FrameRate::Fps25);
+        draw_dmx_uses(&w, &project, 3);
+        assert!(!w.get_dmx_mapped());
+        project.vj.mappings = serde_json::from_value(serde_json::json!([{
+            "id": "m", "source": {"type": "artnet", "universe": 3, "channel": 2},
+            "target": {"kind": "compositionMaster"}, "min": 0.0, "max": 1.0,
+        }]))
+        .unwrap();
+        draw_dmx_uses(&w, &project, 3);
+        assert!(w.get_dmx_mapped());
+        let uses: Vec<_> = w.get_dmx_uses().iter().collect();
+        assert!(uses[0].is_empty() && uses[1].starts_with("DMX 3:2 → "));
+        assert!(!uses[1].contains("vj.map"), "{}", uses[1]);
         draw_dmx(&w, &levels, None);
         assert_eq!(w.get_dmx_universes().row_count(), 0);
 

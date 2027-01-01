@@ -28,7 +28,7 @@ mod tests;
 
 pub use build::rows;
 pub use live::{commit, drag};
-pub use mappings::{Filter, target_word};
+pub use mappings::{Filter, dmx_uses, target_word};
 pub(crate) use modulation::beat_label;
 
 /// A text of the screen: its own, or the words of a key of `src/i18n` (the first of a list that has words).
