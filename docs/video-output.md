@@ -191,7 +191,7 @@ shows the shape a slice has, and **Free form** once a point of it moves apart fr
   shape has 3 to 64 points. Adding a point to a plain slice makes a shape of its four corners. A slice with a mesh keeps
   the points of its mesh. The points of a mask are added and removed in the same ways.
 - **Curved lines** joins the points with a curve instead of straight lines. With points selected, the switch is of those
-  alone: the lines curve through them and the other points stay corners. A point added to a curved line is curved too. To bend one side, add a point to it, turn its
+  alone: the lines curve through them and the other points stay corners. A point added to a curved line is curved too, and the line keeps its course until you move the point. To bend one side, add a point to it, turn its
   curve on and drag it. Curved points are drawn round.
 - Shift adds points to the selection, and what is picked moves, scales and turns together. The place of the selected
   points on the screen can also be typed.

@@ -172,7 +172,10 @@ fn free_form(
             curved: false,
         })
         .collect();
-    Some(SliceShape { points })
+    Some(SliceShape {
+        points,
+        spans: Vec::new(),
+    })
 }
 
 /// The box around `points` as fractions of the drawing, as (left, top, right, bottom).

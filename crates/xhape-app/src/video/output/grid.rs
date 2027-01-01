@@ -1055,6 +1055,7 @@ mod tests {
                     curved: false,
                 })
                 .to_vec(),
+            spans: Vec::new(),
         };
         let mut cuts = Cuts::default();
         let first = cuts.of(&shape(1.0));

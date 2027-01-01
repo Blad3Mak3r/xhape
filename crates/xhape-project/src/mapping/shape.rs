@@ -5,7 +5,7 @@ use std::collections::HashMap;
 
 use serde::{Deserialize, Serialize};
 
-use super::mask::{curve_at, shape_points};
+use super::mask::{curve_at, shape_points, valid_spans};
 use super::*;
 
 /// Most points the curves of a shape are flattened into.
@@ -30,6 +30,10 @@ pub struct ShapePoint {
 pub struct SliceShape {
     /// The outline, in order; 3 to [`MAX_MASK_POINTS`].
     pub points: Vec<ShapePoint>,
+    /// How much of a quarter turn the line from each point stands for, 0 to 1; empty when no point was added to a
+    /// curved line.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub spans: Vec<f32>,
 }
 
 /// A corner of a triangle a shape is drawn with: its place on the output and in the slice's part of the picture.
@@ -47,11 +51,13 @@ impl SliceShape {
                     curved: false,
                 })
                 .collect(),
+            spans: Vec::new(),
         }
     }
 
     pub(super) fn is_valid(&self) -> bool {
         (3..=MAX_MASK_POINTS).contains(&self.points.len())
+            && valid_spans(&self.spans, self.points.len())
             && self.points.iter().all(|p| {
                 LOCAL.contains(&p.input.x)
                     && LOCAL.contains(&p.input.y)
@@ -69,7 +75,7 @@ impl SliceShape {
     }
 
     fn flat(&self, points: &[Point], most: usize) -> Vec<Point> {
-        flatten(points, |i| self.points[i].curved, most)
+        flatten(points, |i| self.points[i].curved, &self.spans, most)
     }
 
     /// The edge in the slice's part of the picture, its curves flattened, in `most` points or so.
@@ -190,7 +196,10 @@ impl Slice {
             })
             .collect();
         self.mesh = None;
-        self.shape = Some(SliceShape { points });
+        self.shape = Some(SliceShape {
+            points,
+            spans: Vec::new(),
+        });
         self.fit_shape(size.width / size.height.max(1.0));
         if kind == MaskShape::Square {
             // A plain slice: its part of the picture is the square.
@@ -396,7 +405,12 @@ fn in_part(part: Rect, rotation: f32, aspect: f32, p: Point) -> Point {
 }
 
 /// The closed outline through `points`, straight where neither end is `curved`, in at most `most` points or so.
-pub(super) fn flatten(points: &[Point], curved: impl Fn(usize) -> bool, most: usize) -> Vec<Point> {
+pub(super) fn flatten(
+    points: &[Point],
+    curved: impl Fn(usize) -> bool,
+    spans: &[f32],
+    most: usize,
+) -> Vec<Point> {
     let n = points.len();
     if n < 3 {
         return points.to_vec();
@@ -406,8 +420,9 @@ pub(super) fn flatten(points: &[Point], curved: impl Fn(usize) -> bool, most: us
     for i in 0..n {
         outline.push(points[i]);
         if curved(i) || curved((i + 1) % n) {
-            outline
-                .extend((1..steps).map(|s| curve_at(points, &curved, i, s as f32 / steps as f32)));
+            outline.extend(
+                (1..steps).map(|s| curve_at(points, &curved, spans, i, s as f32 / steps as f32)),
+            );
         }
     }
     outline
@@ -418,6 +433,7 @@ pub(super) fn flatten(points: &[Point], curved: impl Fn(usize) -> bool, most: us
 pub fn nearest_line(
     points: &[Point],
     curved: impl Fn(usize) -> bool,
+    spans: &[f32],
     at: Point,
     viewport: (f32, f32),
 ) -> Option<(usize, f32, f32)> {
@@ -436,7 +452,7 @@ pub fn nearest_line(
         .map(|(i, step, steps)| {
             let end = |step: usize| {
                 let t = step as f32 / steps as f32;
-                pixels(curve_at(points, &curved, i, t))
+                pixels(curve_at(points, &curved, spans, i, t))
             };
             let (a, b) = (end(step), end(step + 1));
             let (dx, dy) = (b.0 - a.0, b.1 - a.1);
@@ -801,22 +817,62 @@ mod tests {
         let points = [pt(0.0, 0.0), pt(1.0, 0.0), pt(1.0, 1.0), pt(0.0, 1.0)];
         let view = (1000.0, 500.0);
         for part in [0.05, 0.1, 0.5, 0.8, 0.95] {
-            let (i, along, far) = nearest_line(&points, |_| false, pt(part, 0.01), view).unwrap();
+            let (i, along, far) =
+                nearest_line(&points, |_| false, &[], pt(part, 0.01), view).unwrap();
             assert!(i == 0 && (far - 5.0).abs() < 1e-2, "{part}: {i} {far}");
-            assert!(near(curve_at(&points, &|_| false, i, along), pt(part, 0.0)));
+            assert!(near(
+                curve_at(&points, &|_| false, &[], i, along),
+                pt(part, 0.0)
+            ));
         }
-        let on = curve_at(&points, &|i| i == 2, 2, 0.3);
-        let (i, along, far) = nearest_line(&points, |i| i == 2, on, view).unwrap();
+        let on = curve_at(&points, &|i| i == 2, &[], 2, 0.3);
+        let (i, along, far) = nearest_line(&points, |i| i == 2, &[], on, view).unwrap();
         assert!(i == 2 && (along - 0.3).abs() < 0.01 && far < 0.5);
     }
 
     #[test]
     fn a_corner_between_straight_lines_should_stay_sharp_beside_a_curved_point() {
         let points = [pt(0.0, 0.0), pt(0.5, -0.2), pt(1.0, 0.0), pt(0.5, 1.0)];
-        let outline = flatten(&points, |i| i == 1, 64);
+        let outline = flatten(&points, |i| i == 1, &[], 64);
         // Two curved lines of 16 pieces and two straight ones.
         assert_eq!(outline.len(), 2 * 16 + 2);
         assert_eq!(outline[16], points[1]);
         assert!(points.iter().all(|p| outline.contains(p)));
+    }
+
+    #[test]
+    fn a_point_added_to_a_circle_should_leave_it_round() {
+        let size = Size {
+            width: 1920.0,
+            height: 1080.0,
+        };
+        let mut circle = shaped(MaskShape::Ellipse);
+        circle.set_shape(MaskShape::Circle, size);
+        let mut slices = vec![circle.clone()];
+        let id = || circle.id.clone();
+        for (after, along) in [(0, 0.2), (2, 0.5), (5, 0.9)] {
+            let add = MappingOp::AddShapePoint {
+                id: id(),
+                after,
+                along,
+                size,
+            };
+            apply(&mut slices, add, String::new).unwrap();
+        }
+        let of = |slice: &Slice| slice.shape.as_ref().unwrap().drawn_output();
+        let (x0, y0, x1, y1) = bounds(&of(&circle));
+        for p in of(&slices[0]) {
+            let x = (p.x - (x0 + x1) / 2.0) / (x1 - x0);
+            let y = (p.y - (y0 + y1) / 2.0) / (y1 - y0);
+            assert!((x.hypot(y) * 2.0 - 1.0).abs() < 0.012, "{p:?}");
+        }
+        let remove = MappingOp::RemoveShapePoints {
+            id: id(),
+            points: vec![1, 3, 6],
+            size,
+        };
+        apply(&mut slices, remove, String::new).unwrap();
+        assert_eq!(slices[0].ready_made(size), circle.ready_made(size));
+        assert!(slices[0].shape.as_ref().unwrap().spans.is_empty());
     }
 }

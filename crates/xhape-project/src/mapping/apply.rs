@@ -2,7 +2,7 @@
 
 use serde::Deserialize;
 
-use super::mask::curve_at;
+use super::mask::{ALONG, curve_at, join_spans, split_span};
 use super::*;
 use crate::{ProjectError, Result};
 
@@ -297,7 +297,7 @@ pub fn apply(
             along,
             size,
         } => {
-            let along = finite_or(along, 0.5).clamp(0.0, 1.0);
+            let along = finite_or(along, 0.5).clamp(*ALONG.start(), *ALONG.end());
             let at = find(slices, &id)?;
             let aspect = aspect_of(size)?;
             let shape = slices[at].shape_mut();
@@ -308,11 +308,12 @@ pub fn apply(
             let (inputs, outputs) = (shape.inputs(), shape.outputs());
             let curved = |i: usize| shape.points[i].curved;
             let point = ShapePoint {
-                input: curve_at(&inputs, &curved, after, along),
-                output: within_reach(curve_at(&outputs, &curved, after, along)),
+                input: curve_at(&inputs, &curved, &shape.spans, after, along),
+                output: within_reach(curve_at(&outputs, &curved, &shape.spans, after, along)),
                 // On a line that bends it is part of the curve, which a corner would break.
                 curved: curved(after) || curved((after + 1) % n),
             };
+            split_span(&mut shape.spans, n, after, along, point.curved);
             shape.points.insert(after + 1, point);
             slices[at].fit_shape(aspect);
         }
@@ -321,6 +322,7 @@ pub fn apply(
             let aspect = aspect_of(size)?;
             let shape = slices[at].shape_mut();
             shape.points = without(&shape.points, &points)?;
+            join_spans(&mut shape.spans, &points);
             slices[at].fit_shape(aspect);
         }
         MappingOp::SetCurved {

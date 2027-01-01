@@ -22,11 +22,12 @@ pub struct Pointer {
     pub viewport: (f32, f32),
 }
 
-/// The points of a slice or a mask on a stage, and which of them the lines curve through.
+/// The points of a slice or a mask on a stage, and which of them the lines curve through and how far each turns.
 struct Edge {
     surface: Surface,
     points: Vec<Point>,
     curved: Vec<bool>,
+    spans: Vec<f32>,
 }
 
 /// A slice with a mesh has none: its points are the crossings of the mesh.
@@ -46,6 +47,7 @@ fn edges(screen: &VideoScreen, stage: Stage, picture: Size) -> Vec<Edge> {
             surface: Surface::slice(&s.id),
             points,
             curved,
+            spans: s.shape.as_ref().map_or_else(Vec::new, |s| s.spans.clone()),
         }
     });
     // The masks are of the screen, so the input stage does not show them.
@@ -54,6 +56,7 @@ fn edges(screen: &VideoScreen, stage: Stage, picture: Size) -> Vec<Edge> {
         surface: Surface::mask(&m.id),
         points: m.points.clone(),
         curved: vec![m.smooth; m.points.len()],
+        spans: m.spans.clone(),
     });
     slices.chain(masks).collect()
 }
@@ -107,8 +110,13 @@ impl Advanced {
             .into_iter()
             .filter_map(|edge| {
                 let curved = |i: usize| edge.curved[i];
-                let (after, along, far) =
-                    nearest_line(&edge.points, curved, pointer.at, pointer.viewport)?;
+                let (after, along, far) = nearest_line(
+                    &edge.points,
+                    curved,
+                    &edge.spans,
+                    pointer.at,
+                    pointer.viewport,
+                )?;
                 (far <= LINE_REACH).then_some((edge, after, along, far))
             })
             .min_by(|a, b| {
