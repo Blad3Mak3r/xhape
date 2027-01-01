@@ -7,6 +7,7 @@ mod bc7;
 mod clock;
 pub mod patience;
 mod shared;
+pub mod strokes;
 mod timecode;
 mod ycocg;
 mod yuv;

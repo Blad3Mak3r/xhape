@@ -2,6 +2,7 @@
 
 use qrcode::{Color, EcLevel, QrCode};
 use xhape_project::generator::QrCorrection;
+use xhape_project::mapping::Rect;
 
 use super::*;
 
@@ -91,6 +92,7 @@ pub(super) fn picture(generator: &Generator, index: u64, moment: Moment<'_>) -> 
     Frame {
         texture: None,
         shared: None,
+        strokes: None,
         index,
         width,
         height,

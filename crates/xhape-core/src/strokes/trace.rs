@@ -2,13 +2,14 @@
 
 use std::ops::Range;
 
-type Spot = (f32, f32);
+use super::{Side, Spot};
 
 /// The pieces a rounded corner is drawn in.
 const ROUND: usize = 6;
 
 /// A closed outline in a picture, ready to say how far its pixels are from it.
-pub(crate) struct Trace {
+#[derive(Debug, PartialEq)]
+pub(super) struct Trace {
     lines: Vec<Line>,
     pub perimeter: f32,
     reach: f32,
@@ -17,6 +18,7 @@ pub(crate) struct Trace {
     columns: Range<u32>,
 }
 
+#[derive(Debug, PartialEq)]
 struct Line {
     from: Spot,
     to: Spot,
@@ -164,6 +166,30 @@ impl Trace {
                 }
             }
             each(y, left, &pixels);
+        }
+    }
+
+    /// Gives `each` the outline cut in strips `high` rows high, as their left, top, right and bottom and the lines that
+    /// the distances of their pixels come from, if any of it is in them.
+    pub fn strips(&self, high: u32, mut each: impl FnMut([f32; 4], Vec<Side>)) {
+        for top in self.rows.clone().step_by(high as usize) {
+            let bottom = (top + high).min(self.rows.end);
+            let (from, to) = (top as f32 - self.reach, bottom as f32 + self.reach);
+            let (mut left, mut right) = (self.columns.end as f32, self.columns.start as f32);
+            let mut lines = Vec::new();
+            for line in &self.lines {
+                let (a, b) = (line.from, line.to);
+                if a.1.max(b.1) >= from && a.1.min(b.1) <= to {
+                    left = left.min((a.0.min(b.0) - self.reach).floor());
+                    right = right.max((a.0.max(b.0) + self.reach).ceil());
+                    lines.push([a.0, a.1, b.0, b.1, line.along, 0.0, 0.0, 0.0]);
+                }
+            }
+            let left = left.max(self.columns.start as f32);
+            let right = right.min(self.columns.end as f32);
+            if left < right {
+                each([left, top as f32, right, bottom as f32], lines);
+            }
         }
     }
 }

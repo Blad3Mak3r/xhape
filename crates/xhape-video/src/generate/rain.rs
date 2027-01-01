@@ -120,6 +120,7 @@ fn draw(look: &Look) -> Option<Sheet> {
         frame: Arc::new(Frame {
             texture: None,
             shared: None,
+            strokes: None,
             index: index.finish(),
             width,
             height,

@@ -461,7 +461,7 @@ slices of screens that are off are skipped, and with no slices nothing is drawn.
   with *Static* it just lights them in turn.
 
 Without a beat clock the motion stays at its start. Modulate **Offset** with a sawtooth LFO for other movements. Where slices overlap, the stronger of
-their pixels shows. A static outline is drawn once, not on every frame. Slices are made in the Advanced Output.
+their pixels shows. The graphics card draws the line at the size of the composition, and a static outline only once, not on every frame. Slices are made in the Advanced Output.
 
 ## Chaser · `chaser`
 

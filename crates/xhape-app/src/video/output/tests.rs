@@ -152,6 +152,7 @@ fn shown(vj: &Vj, play: &GridPlay, tick: Tick) -> Vec<Shown> {
             frame: Some(Arc::new(xhape_video::Frame {
                 texture: None,
                 shared: None,
+                strokes: None,
                 index: layer.frame,
                 width: 1920,
                 height: 800,
@@ -521,6 +522,7 @@ fn drawn_with(change: impl Fn(&mut Vj), scope: Option<&str>, cut: &[&str]) -> [u
         shown.frame = Some(Arc::new(xhape_video::Frame {
             texture: None,
             shared: None,
+            strokes: None,
             index: 0,
             width: 2,
             height: 2,

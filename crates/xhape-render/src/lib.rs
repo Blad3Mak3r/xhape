@@ -39,6 +39,7 @@ mod projection;
 mod shared;
 mod silhouette;
 mod smooth;
+mod strokes;
 mod timing;
 mod types;
 mod ycocg;
@@ -260,6 +261,8 @@ pub struct Screen {
     /// Turns YUV pictures into RGBA, made by the first.
     yuv: Option<yuv::Converter>,
     ycocg: Option<ycocg::Converter>,
+    /// What draws lines along slices, made by the first picture of them.
+    strokes: Option<strokes::Drawer>,
     /// The decoder textures this screen reads pictures from (see [`shared`]).
     shared: shared::Shared,
     /// The texture of each layer, from the bottom.
@@ -955,6 +958,7 @@ impl Screen {
             wide_textures,
             yuv: None,
             ycocg: None,
+            strokes: None,
             shared: Default::default(),
             pictures: (0..MAX_DRAW_SLOTS).map(|_| None).collect(),
             idle: Default::default(),
@@ -1733,6 +1737,19 @@ impl Screen {
             });
             return true;
         }
+        if let Pixels::Strokes(strokes) = picture.pixels {
+            let view = uploaded.texture.create_view(&Default::default());
+            self.stats.uploads += 1;
+            self.stats.upload_bytes += self
+                .strokes
+                .get_or_insert_with(|| strokes::Drawer::new(&self.device))
+                .draw((&self.device, &self.queue), encoder, slot, &view, strokes);
+            self.pictures[slot] = Some(Uploaded {
+                id: picture.id,
+                ..uploaded
+            });
+            return true;
+        }
         // Scaled YCoCg blocks the GPU converts into the texture.
         if let (Pixels::Ycocg(blocks) | Pixels::YcocgAlpha(blocks), true) = (
             picture.pixels,
@@ -1811,7 +1828,7 @@ impl Screen {
         } else {
             (
                 block.unwrap_or(wgpu::TextureFormat::Rgba8UnormSrgb),
-                // An RGBA texture is also drawn into, when its picture is YUV or YCoCg (see [`yuv`]).
+                // An RGBA texture is also drawn into, when its picture is YUV, YCoCg or strokes (see [`yuv`]).
                 if block.is_none() {
                     U::TEXTURE_BINDING | U::COPY_DST | U::RENDER_ATTACHMENT
                 } else {

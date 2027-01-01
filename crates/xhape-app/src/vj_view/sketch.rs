@@ -474,8 +474,8 @@ fn drawn(generator: &Generator) -> Swatch {
         },
     };
     let (size, rgba) = match generated(&generator, moment) {
-        Some(frame) => ((frame.width, frame.height), frame.rgba),
-        None => ((1, 1), [0; 4].into()),
+        Some(frame) => ((frame.width, frame.height), frame.rgba().into_owned()),
+        None => ((1, 1), vec![0; 4]),
     };
     shrunk(&laid(&rgba, under, size), size)
 }

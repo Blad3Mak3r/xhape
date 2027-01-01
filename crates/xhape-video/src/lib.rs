@@ -23,7 +23,6 @@ mod reverse;
 mod sequence;
 mod still;
 mod thumbs;
-mod trace;
 
 pub use audio::{AudioReader, audio_wav, sound_info};
 pub use deck::{
