@@ -50,7 +50,7 @@ pub fn first_frame(path: &Path, longest: u32) -> Result<Frame, VideoError> {
     Ok(Frame {
         texture: None,
         shared: None,
-        strokes: None,
+        drawing: None,
         index: 0,
         width,
         height,

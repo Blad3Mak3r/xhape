@@ -30,7 +30,7 @@ pub use deck::{
     VideoDeck, decode_still,
 };
 pub use decode::{
-    D3d12Stats, Decoding, Frame, Texture, VideoError, VideoFile, VideoInfo, d3d12_stats,
+    D3d12Stats, Decoding, Drawing, Frame, Texture, VideoError, VideoFile, VideoInfo, d3d12_stats,
 };
 pub use generate::{Moment, Raining, RainingText, Scene, generated};
 pub use grid::{Fade, GridPlay, Launched, Leaving, PendingClip, frame_at, video_seconds};

@@ -16,6 +16,7 @@ use ffmpeg_next::util::frame::side_data::Type as SideData;
 use ffmpeg_next::{Rational, codec, decoder, frame};
 use thiserror::Error;
 use xhape_core::strokes::Strokes;
+use xhape_text::Lettering;
 
 use crate::mapping::Rate;
 
@@ -243,6 +244,14 @@ impl Texture {
     }
 }
 
+/// A picture as what to draw, for the GPU to do it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Drawing {
+    /// Lines and fills along slices.
+    Strokes(Arc<Strokes>),
+    Letters(Arc<Lettering>),
+}
+
 /// One decoded picture, packed RGBA (4 bytes a pixel, rows without padding), or a texture (BC1, BC3
 /// or YUV: `texture`, with `rgba` empty). Read the pixels with [`Frame::rgba`].
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -257,7 +266,7 @@ pub struct Frame {
     /// `rgba` empty: the screens that can open it do, and [`Frame::rgba`] copies it to memory for the rest.
     pub shared: Option<Arc<dyn xhape_core::SharedPicture>>,
     /// The picture as what to draw, with `rgba` empty: the GPU draws it, and [`Frame::rgba`] does for the rest.
-    pub strokes: Option<Arc<Strokes>>,
+    pub drawing: Option<Drawing>,
     /// It has an alpha channel: where it is not opaque, what is below it shows.
     pub alpha: bool,
 }
@@ -270,10 +279,14 @@ impl Frame {
             shared.rgba_into(self.width, self.height, &mut out);
             return Cow::Owned(out);
         }
-        if let Some(strokes) = &self.strokes {
-            let mut out = Vec::new();
-            strokes.rgba_into(self.width, self.height, &mut out);
-            return Cow::Owned(out);
+        match &self.drawing {
+            Some(Drawing::Strokes(strokes)) => {
+                let mut out = Vec::new();
+                strokes.rgba_into(self.width, self.height, &mut out);
+                return Cow::Owned(out);
+            }
+            Some(Drawing::Letters(letters)) => return Cow::Owned(letters.rgba()),
+            None => {}
         }
         match &self.texture {
             Some((Texture::Bc1, blocks)) => {
@@ -673,7 +686,7 @@ impl VideoFile {
             rgba: Arc::default(),
             texture: Some((texture, blocks)),
             shared: None,
-            strokes: None,
+            drawing: None,
             alpha: texture.alpha(),
         })
     }
@@ -850,7 +863,7 @@ impl VideoFile {
             return Ok(Frame {
                 texture: None,
                 shared: None,
-                strokes: None,
+                drawing: None,
                 index,
                 width,
                 height,
@@ -889,7 +902,7 @@ impl VideoFile {
         Ok(Frame {
             texture: None,
             shared: None,
-            strokes: None,
+            drawing: None,
             index,
             width,
             height,
@@ -921,7 +934,7 @@ impl VideoFile {
             rgba: Arc::default(),
             texture: None,
             shared: Some(shared),
-            strokes: None,
+            drawing: None,
             alpha: false,
         })
     }
@@ -949,7 +962,7 @@ fn yuv_frame(index: u64, picture: &frame::Video) -> Option<Frame> {
         rgba: Arc::default(),
         texture: Some((Texture::Yuv(format), planes)),
         shared: None,
-        strokes: None,
+        drawing: None,
         alpha: false,
     })
 }

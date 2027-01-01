@@ -885,8 +885,10 @@ fn frame_pixels(frame: &xhape_video::Frame) -> Pixels<'_> {
     if let Some(shared) = &frame.shared {
         return Pixels::Shared(shared);
     }
-    if let Some(strokes) = &frame.strokes {
-        return Pixels::Strokes(strokes);
+    match &frame.drawing {
+        Some(Drawing::Strokes(strokes)) => return Pixels::Strokes(strokes),
+        Some(Drawing::Letters(letters)) => return Pixels::Letters(letters),
+        None => {}
     }
     match &frame.texture {
         Some((xhape_video::Texture::Bc1, blocks)) => Pixels::Bc1(blocks),

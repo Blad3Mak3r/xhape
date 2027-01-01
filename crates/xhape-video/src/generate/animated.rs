@@ -3,7 +3,7 @@
 use std::f32::consts::TAU;
 
 use xhape_project::generator::{TextEntrance, TextMotion, TextOrder, TextPart};
-use xhape_text::{Block, Part, Pose};
+use xhape_text::{Block, Lettering, Part, Pose};
 
 use super::*;
 
@@ -101,17 +101,7 @@ pub(super) fn hash(
 }
 
 pub(super) fn picture(generator: &Generator, index: u64, moment: Moment<'_>) -> Frame {
-    let (width, height) = picture_size(moment.size);
-    let frame = |rgba: Vec<u8>| Frame {
-        texture: None,
-        shared: None,
-        strokes: None,
-        index,
-        width,
-        height,
-        rgba: rgba.into(),
-        alpha: true,
-    };
+    let (width, height) = canvas_size(moment.size);
     let Generator::AnimatedText {
         text,
         enter,
@@ -137,9 +127,6 @@ pub(super) fn picture(generator: &Generator, index: u64, moment: Moment<'_>) -> 
     else {
         unreachable!("only an animated text is drawn here")
     };
-    let Some(stage) = stage(generator, moment) else {
-        return frame(vec![0; width as usize * height as usize * 4]);
-    };
     let colour = rgb(colour).unwrap_or([255, 255, 255]);
     let mut block = Block {
         text,
@@ -155,8 +142,11 @@ pub(super) fn picture(generator: &Generator, index: u64, moment: Moment<'_>) -> 
         leading: *leading,
         fixed_digits: false,
     };
+    let Some(stage) = stage(generator, moment) else {
+        return lettered(Lettering::empty(&block, (width, height)), index);
+    };
     if stage.entered >= 1.0 && stage.left <= 0.0 && *motion == TextMotion::None {
-        return frame(xhape_text::rasterise(&block, width, height));
+        return lettered(Lettering::of(&block, (width, height)), index);
     }
     if motion.crosses() {
         // From just outside one edge to just outside the other.
@@ -178,28 +168,24 @@ pub(super) fn picture(generator: &Generator, index: u64, moment: Moment<'_>) -> 
         let side = [width, height][axis] as f32 + 2.0 * reach[axis];
         block.centre[axis] = along * side - reach[axis];
     }
-    frame(xhape_text::rasterise_parts(
-        &block,
-        (width, height),
-        part(*by),
-        |parts| {
-            let turns = turns(*order, parts);
-            (0..parts)
-                .map(|part| {
-                    let mut pose = moving(*motion, part, stage.passes, *amount, colour);
-                    if stage.entered < 1.0 {
-                        let p = share(stage.entered, turns[part], *stagger, parts);
-                        add(&mut pose, coming(*enter, p, part, stage.roll, 1.0));
-                    }
-                    if stage.left > 0.0 {
-                        let p = 1.0 - share(stage.left, turns[part], *stagger, parts);
-                        add(&mut pose, coming(*exit, p, part, stage.roll, -1.0));
-                    }
-                    pose
-                })
-                .collect()
-        },
-    ))
+    let letters = Lettering::parts(&block, (width, height), part(*by), |parts| {
+        let turns = turns(*order, parts);
+        (0..parts)
+            .map(|part| {
+                let mut pose = moving(*motion, part, stage.passes, *amount, colour);
+                if stage.entered < 1.0 {
+                    let p = share(stage.entered, turns[part], *stagger, parts);
+                    add(&mut pose, coming(*enter, p, part, stage.roll, 1.0));
+                }
+                if stage.left > 0.0 {
+                    let p = 1.0 - share(stage.left, turns[part], *stagger, parts);
+                    add(&mut pose, coming(*exit, p, part, stage.roll, -1.0));
+                }
+                pose
+            })
+            .collect()
+    });
+    lettered(letters, index)
 }
 
 pub(super) fn part(by: TextPart) -> Part {
@@ -448,7 +434,7 @@ mod tests {
 
     /// The picture of a clip of 10 seconds; `None` when it shows nothing.
     fn shown(generator: &Generator, moment: Moment<'_>) -> Option<Vec<u8>> {
-        generated(generator, moment).map(|frame| frame.rgba.to_vec())
+        generated(generator, moment).map(|frame| frame.rgba().into_owned())
     }
 
     fn ink(pixels: &[u8]) -> u64 {
@@ -521,8 +507,9 @@ mod tests {
     fn a_scroll_should_cross_from_one_edge_to_the_other() {
         let middle = |generator: &Generator, ms| {
             let frame = generated(generator, at(ms)).unwrap();
-            let columns: Vec<usize> = (0..frame.rgba.len() / 4)
-                .filter(|p| frame.rgba[p * 4 + 3] > 100)
+            let rgba = frame.rgba();
+            let columns: Vec<usize> = (0..rgba.len() / 4)
+                .filter(|p| rgba[p * 4 + 3] > 100)
                 .map(|p| p % frame.width as usize)
                 .collect();
             (

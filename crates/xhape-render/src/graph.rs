@@ -2636,6 +2636,44 @@ mod tests {
     }
 
     #[test]
+    fn a_graph_should_show_letters_as_the_cpu_draws_them() {
+        use xhape_project::generator::TextRain;
+        use xhape_project::graph::{RAIN_PICTURE, text_rain};
+        let Ok(mut screen) = crate::Screen::offscreen() else {
+            return;
+        };
+        let patch = text_rain((1, 1), 0.4, TextRain::default());
+        let block = xhape_text::Block {
+            text: "Hey",
+            family: "",
+            style: "",
+            size: 50.0,
+            colour: [255, 128, 20],
+            opacity: 0.8,
+            align: xhape_text::Align::Center,
+            centre: [64.0, 32.0],
+            rotation: 0.0,
+            tracking: 0.0,
+            leading: 0.0,
+            fixed_digits: false,
+        };
+        let letters = xhape_text::Lettering::of(&block, (128, 64));
+        let rgba = letters.rgba();
+        let [drawn, sent] = [Pixels::Letters(&letters), Pixels::Rgba(&rgba)].map(|pixels| {
+            let media = [crate::GraphMedia {
+                node: RAIN_PICTURE,
+                id: matches!(pixels, Pixels::Letters(_)).into(),
+                width: 128,
+                height: 64,
+                pixels,
+            }];
+            shown_frame(&mut screen, &patch, &BTreeMap::new(), (1, 0.0), &media)
+        });
+        assert!(drawn.chunks(4).any(|pixel| pixel[0] > 60));
+        assert!(drawn.iter().zip(&sent).all(|(a, b)| a.abs_diff(*b) <= 2));
+    }
+
+    #[test]
     fn gpu_rain_picks_the_pictures_of_a_sheet() {
         use xhape_project::generator::TextRain;
         use xhape_project::graph::{RAIN_PICTURE, text_rain};

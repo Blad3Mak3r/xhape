@@ -183,7 +183,7 @@ pub(super) fn picture(generator: &Generator, index: u64, moment: Moment<'_>) -> 
     Frame {
         texture: None,
         shared: None,
-        strokes: None,
+        drawing: None,
         index,
         width: size.0,
         height: size.1,

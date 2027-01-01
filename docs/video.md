@@ -479,8 +479,12 @@ picture.
 
 The **Text Block** generator (Resolume's) draws lines of text over a clear background, so what is below shows through. The
 `xhape-text` crate does it in pure Rust: `fontdb` finds the system's fonts, `rustybuzz` (a HarfBuzz port) shapes each line
-(GPOS and `kern` kerning, ligatures, marks; ligatures are off while `tracking` is not 0) and `ab_glyph` draws the glyph ids it
-returns, from the same font bytes. A family or face the machine lacks falls back to the bundled Inter (a Latin subset of
+(GPOS and `kern` kerning, ligatures, marks; ligatures are off while `tracking` is not 0) and `ab_glyph` draws the outlines of the
+glyph ids it returns, from the same font bytes. What it answers is a `Lettering`: the pictures of its glyphs and where each
+goes, turned, scaled and coloured, which the GPU draws (`xhape-render/src/letters.rs`) from a sheet of them it keeps, and
+`Lettering::rgba` on the CPU for what has no GPU. A glyph of up to 128 pixels is drawn at its size, and a small still block
+is one picture of its own; a larger one is drawn at the next of four sizes an octave and scaled, so text that grows is not
+rasterised on every frame. A family or face the machine lacks falls back to the bundled Inter (a Latin subset of
 Regular and Bold, SIL OFL; `crates/xhape-text/fonts`), so a text always draws. A character the chosen face lacks (Cyrillic,
 CJK, symbols, emoji) is drawn with another face: a line is cut into runs by font coverage, and each run is shaped with the
 chosen face first, then the first face of the system whose cmap has the character (the same slant and the nearest weight
@@ -489,9 +493,9 @@ character nobody has draws the chosen face's own missing-glyph box. Zero width j
 character before them. A glyph the face keeps in colour (PNG bitmaps in CBDT/sbix, as Noto and Apple Color Emoji; COLR v0/v1
 layers, as Segoe UI Emoji) is decoded or painted into a premultiplied RGBA tile at the em (`crates/xhape-text/src/colour.rs`) and laid over
 the coverage with its own colours, fading only with the opacity; any other glyph is an outline in the block's colour. `vj_fonts` lists the families and their faces for the inspector's
-pickers. The picture is the shape of the composition, at most 1920 wide, straight RGBA with the glyphs' alpha, and is made
+pickers. The picture is the size of the composition (at most 8192 a side), straight RGBA with the glyphs' alpha, and is made
 once per set of parameters: its index hashes the generator, the line shown and the composition's size, so a still text is
-rasterised once and a change (a typed letter, a scrubbed size) makes one new picture. With `lines` `one`, the line shown is
+drawn once and a change (a typed letter, a scrubbed size) makes one new picture. With `lines` `one`, the line shown is
 `line` plus the whole beats of the grid's clock divided by `advance` (1, 2, 4, 8 or 16; 0 is by hand), going round the lines
 that are not empty. Stepping on the grid's beats rather than the clip's launch keeps the changes on the beat. The previous
 and next buttons are the backend op `textLine` (`step` -1 or 1): `line` is stored in the clip, so it enters the undo history

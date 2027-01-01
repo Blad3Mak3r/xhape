@@ -4,9 +4,9 @@ use super::*;
 pub(super) struct Cover {
     pub(super) width: usize,
     pub(super) height: usize,
-    pub(super) bytes: Vec<u8>,
-    /// Premultiplied RGBA of the colour glyphs, drawn over `bytes`; empty when there are none.
-    colour: Vec<u8>,
+    pub(super) ink: Arc<Glyph>,
+    /// The colour glyphs, drawn over `ink`; `None` when there are none.
+    pub(super) colour: Option<Arc<Glyph>>,
 }
 
 /// The blocks drawn last. Moving, turning and fading a block only resamples its coverage, so the
@@ -93,8 +93,9 @@ pub(super) fn draw_lines(face: &Arc<Face>, block: &Block<'_>) -> Cover {
     Cover {
         width,
         height,
-        bytes,
-        colour,
+        ink: Arc::new(Glyph::new([0.0; 2], (width, height), bytes, false)),
+        colour: (!colour.is_empty())
+            .then(|| Arc::new(Glyph::new([0.0; 2], (width, height), colour, true))),
     }
 }
 
@@ -162,70 +163,6 @@ pub(super) fn sample_channel(
 /// `block` drawn with `font` on a canvas of `width` x `height`, as straight RGBA: the colour
 /// everywhere, and the alpha where there are glyphs.
 pub fn rasterise_with(font: &Arc<Face>, block: &Block<'_>, width: u32, height: u32) -> Vec<u8> {
-    let (w, h) = (width as usize, height as usize);
-    let mut out = [block.colour[0], block.colour[1], block.colour[2], 0].repeat(w * h);
-    let opacity = if block.opacity.is_nan() {
-        1.0
-    } else {
-        block.opacity.clamp(0.0, 1.0)
-    };
-    if block.text.trim().is_empty() || opacity == 0.0 || w == 0 || h == 0 {
-        return out;
-    }
-    let drawn = draw_block(font, block);
-    let (bw, bh, cover) = (drawn.width, drawn.height, &drawn.bytes[..]);
-    let (sin, cos) = block.rotation.to_radians().sin_cos();
-    let straight = block.rotation == 0.0;
-    // Unrotated, the block lands on whole pixels, so its glyphs stay as sharp as they were drawn.
-    let centre = if straight {
-        let corner = |c: f32, side: usize| (c - side as f32 / 2.0).round() + side as f32 / 2.0;
-        [corner(block.centre[0], bw), corner(block.centre[1], bh)]
-    } else {
-        block.centre
-    };
-    let (half_w, half_h) = (bw as f32 / 2.0, bh as f32 / 2.0);
-    // The box of the rotated block, cut to the canvas.
-    let reach_x = half_w * cos.abs() + half_h * sin.abs();
-    let reach_y = half_w * sin.abs() + half_h * cos.abs();
-    let span = |c: f32, reach: f32, max: usize| {
-        let lo = (c - reach).floor().max(0.0) as usize;
-        let hi = ((c + reach).ceil().max(0.0) as usize).min(max);
-        lo..hi
-    };
-    for y in span(centre[1], reach_y, h) {
-        for x in span(centre[0], reach_x, w) {
-            let (dx, dy) = (x as f32 + 0.5 - centre[0], y as f32 + 0.5 - centre[1]);
-            // Back into the block's own axes.
-            let sx = dx * cos + dy * sin + half_w - 0.5;
-            let sy = -dx * sin + dy * cos + half_h - 0.5;
-            let level = sample(cover, (bw, bh), sx, sy) * opacity;
-            if drawn.colour.is_empty() {
-                out[(y * w + x) * 4 + 3] = level.round().clamp(0.0, 255.0) as u8;
-                continue;
-            }
-            // Colour glyphs keep their own colours over the text, and only fade with the opacity.
-            let px: [f32; 4] = std::array::from_fn(|c| {
-                sample_channel(&drawn.colour, (bw, bh), 4, c, sx, sy) * opacity
-            });
-            let keep = 1.0 - px[3] / 255.0;
-            let alpha = px[3] + level * keep;
-            let at = (y * w + x) * 4;
-            for c in 0..3 {
-                let text = f32::from(block.colour[c]) * level / 255.0 * keep;
-                let rgb = if alpha > 0.0 {
-                    (px[c] + text) * 255.0 / alpha
-                } else {
-                    f32::from(block.colour[c])
-                };
-                out[at + c] = rgb.round().clamp(0.0, 255.0) as u8;
-            }
-            out[at + 3] = alpha.round().clamp(0.0, 255.0) as u8;
-        }
-    }
-    out
-}
-
-/// `block` drawn on a canvas of `width` x `height`, in the font it names (see [`font`]).
-pub fn rasterise(block: &Block<'_>, width: u32, height: u32) -> Vec<u8> {
-    rasterise_with(&font(block.family, block.style), block, width, height)
+    let drawn = (!block.text.trim().is_empty()).then(|| draw_block(font, block));
+    Lettering::of_cover(drawn.as_deref(), block, (width, height)).rgba()
 }
