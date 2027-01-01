@@ -812,17 +812,18 @@ fn shape_rows(
         Row::new(
             k("setup.video.maskShape"),
             Body::Select {
-                // Once its points are moved a shape is none of the ready-made ones: the last says so, and sets nothing.
+                // The last says that it is none of the ready-made ones, and sets nothing.
                 options: SHAPES
                     .iter()
                     .map(|(_, name)| k(name))
                     .chain([k("setup.video.shape.free")])
                     .collect(),
-                current: Some(if slice.shape.is_some() {
-                    SHAPES.len()
-                } else {
-                    0
-                }),
+                current: Some(
+                    slice
+                        .ready_made(size)
+                        .and_then(|shape| SHAPES.iter().position(|(s, _)| *s == shape))
+                        .unwrap_or(SHAPES.len()),
+                ),
             },
         )
         .hint(k("setup.video.sliceShapeHint"))

@@ -194,6 +194,62 @@ impl Slice {
         }
     }
 
+    /// The ready-made shape the slice has in a picture of `size` pixels, moved, sized or turned or not; none once its
+    /// points were moved apart.
+    pub fn ready_made(&self, size: Size) -> Option<MaskShape> {
+        let (w, h) = (
+            self.input.width * size.width,
+            self.input.height * size.height,
+        );
+        let even = (w - h).abs() <= 1.0_f32.max(0.005 * h);
+        let Some(shape) = &self.shape else {
+            return Some(if even {
+                MaskShape::Square
+            } else {
+                MaskShape::Rectangle
+            });
+        };
+        let inputs = shape.inputs();
+        if !alike(&inputs, &shape.outputs()) {
+            return None;
+        }
+        let boxed = |points: &[Point]| -> Vec<Point> {
+            let (x0, y0, x1, y1) = bounds(points);
+            points
+                .iter()
+                .map(|p| Point {
+                    x: (p.x - x0) / (x1 - x0),
+                    y: (p.y - y0) / (y1 - y0),
+                })
+                .collect()
+        };
+        let drawn = boxed(&inputs);
+        let round = if even {
+            MaskShape::Circle
+        } else {
+            MaskShape::Ellipse
+        };
+        [
+            round,
+            MaskShape::Triangle,
+            MaskShape::Diamond,
+            MaskShape::Pentagon,
+            MaskShape::Hexagon,
+            MaskShape::Octagon,
+            MaskShape::Star,
+        ]
+        .into_iter()
+        .find(|&kind| {
+            let points: Vec<Point> = shape_points(kind)
+                .into_iter()
+                .map(|(x, y)| Point { x, y })
+                .collect();
+            points.len() == drawn.len()
+                && shape.points.iter().all(|p| p.curved == (kind == round))
+                && boxed(&points).iter().zip(&drawn).all(|(a, b)| near(*a, *b))
+        })
+    }
+
     /// Puts the slice's part of the picture (`aspect` times as wide as it is high) round its shape, and its corners
     /// round the shape on the output, without moving the shape.
     pub(super) fn fit_shape(&mut self, aspect: f32) {
@@ -274,6 +330,30 @@ impl Slice {
             (None, None) => self.corners.to_vec(),
         }
     }
+}
+
+/// Closer than a few pixels of a picture tell apart.
+fn near(a: Point, b: Point) -> bool {
+    (a.x - b.x).abs() < 2e-3 && (a.y - b.y).abs() < 2e-3
+}
+
+/// Whether the outline `to` is `from` moved, sized, turned or leaned as a whole.
+fn alike(from: &[Point], to: &[Point]) -> bool {
+    let n = from.len();
+    let middle = n / 3;
+    let (o, p) = (wide(from[0]), wide(to[0]));
+    let (a, b) = (sub(wide(from[middle]), o), sub(wide(from[2 * middle]), o));
+    let (c, d) = (sub(wide(to[middle]), p), sub(wide(to[2 * middle]), p));
+    let area = cross(a, b);
+    from.iter().zip(to).all(|(from, to)| {
+        let v = sub(wide(*from), o);
+        let (s, t) = (cross(v, b) / area, cross(a, v) / area);
+        let at = Point {
+            x: (p.0 + s * c.0 + t * d.0) as f32,
+            y: (p.1 + s * c.1 + t * d.1) as f32,
+        };
+        near(at, *to)
+    })
 }
 
 /// A point that is a number, near the output.
@@ -566,6 +646,46 @@ mod tests {
         assert!((r.width * HD.width - r.height * HD.height).abs() < 1.0);
         assert!(near(slice.corners[0], pt(r.x, r.y)));
         assert!(near(slice.corners[2], pt(r.x + r.width, r.y + r.height)));
+    }
+
+    #[test]
+    fn a_shape_should_be_known_by_its_name_until_a_point_moves_apart() {
+        for kind in [
+            MaskShape::Square,
+            MaskShape::Circle,
+            MaskShape::Ellipse,
+            MaskShape::Triangle,
+            MaskShape::Diamond,
+            MaskShape::Pentagon,
+            MaskShape::Hexagon,
+            MaskShape::Octagon,
+            MaskShape::Star,
+        ] {
+            let mut slice = shaped(kind);
+            assert_eq!(slice.ready_made(HD), Some(kind));
+            // Half as large and turned a quarter on the output it is the same one.
+            let half: Vec<Point> = slice
+                .output_points()
+                .iter()
+                .map(|p| pt(0.5 - p.y / 2.0, p.x / 2.0))
+                .collect();
+            slice.set_output_points(&half).unwrap();
+            assert_eq!(slice.ready_made(HD), Some(kind));
+            if slice.shape.is_none() {
+                continue;
+            }
+            let mut points = slice.input_points(ASPECT);
+            points[1].x += 0.05;
+            points[1].y += 0.02;
+            slice.set_input_points(&points, ASPECT).unwrap();
+            assert_eq!(slice.ready_made(HD), None, "{kind:?}");
+        }
+        let mut slice = shaped(MaskShape::Star);
+        let mut points = slice.output_points();
+        points[4].y += 0.05;
+        slice.set_output_points(&points).unwrap();
+        assert_eq!(slice.ready_made(HD), None);
+        assert_eq!(added()[0].ready_made(HD), Some(MaskShape::Rectangle));
     }
 
     #[test]
