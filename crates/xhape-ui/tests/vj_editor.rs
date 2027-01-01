@@ -20,7 +20,7 @@ use xhape_project::vj::DropAt;
 use xhape_project::{ProjectMode, VjOp};
 use xhape_ui::shell::{Shell, on_vj};
 use xhape_ui::vj_editor::VjEditor;
-use xhape_ui::{DockData, InspectorData, MapState, VjCell, VjData, VjLayer};
+use xhape_ui::{DockData, InspectorData, LibraryData, MapState, VjCell, VjData, VjLayer};
 
 /// How long a step may take before the test gives up on it: a loaded runner is slow, and a step that works ends at once.
 const PATIENCE: Duration = Duration::from_secs(30);
@@ -201,6 +201,7 @@ fn a_show_is_edited_played_and_saved_from_the_window() {
     let steps = std::thread::spawn(move || {
         let ran = std::panic::catch_unwind(|| {
             opens();
+            the_library_fits_its_panel();
             edits_undo_and_redo();
             plays_and_stops();
             a_key_is_mapped_to_a_clip();
@@ -246,6 +247,41 @@ fn opens() {
     until("the panels are laid out", |e| {
         !e.open_panel_ids().is_empty()
     });
+}
+
+/// The files and generators fill the width of the panel as it opens, and again once the larger copy is closed.
+fn the_library_fits_its_panel() {
+    fn panel(e: &VjEditor) -> Option<(usize, xhape_ui::DockLeaf)> {
+        let leaves = e.window().global::<DockData>().get_leaves();
+        leaves.iter().enumerate().find(|(_, leaf)| leaf.kind == 2)
+    }
+    fn fits(e: &VjEditor, width: f32) -> bool {
+        let list = e.window().global::<LibraryData>().get_lists().row_data(1);
+        let edge = list
+            .iter()
+            .flat_map(|list| list.items.iter())
+            .map(|item| item.x + item.w)
+            .fold(0.0, f32::max);
+        (width - 12.0 - edge).abs() < 1.0
+    }
+    fn pick(tab: i32) {
+        ui(move |e| {
+            let (at, _) = panel(e).unwrap();
+            e.window()
+                .global::<DockData>()
+                .invoke_tab_picked(at as i32, tab);
+        });
+    }
+    let expand = |tab| ui(move |e| e.window().global::<LibraryData>().set_expanded(tab));
+    until("the library has a panel", |e| panel(e).is_some());
+    pick(1);
+    let docked = |e: &Rc<VjEditor>| panel(e).is_some_and(|(_, leaf)| fits(e, leaf.width));
+    until("the generators fill the panel", docked);
+    expand(1);
+    until("they fill the larger copy", |e| fits(e, 840.0));
+    expand(-1);
+    until("they fill the panel again", docked);
+    pick(0);
 }
 
 fn edits_undo_and_redo() {

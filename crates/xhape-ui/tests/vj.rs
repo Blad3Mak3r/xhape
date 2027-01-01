@@ -1155,19 +1155,20 @@ fn library(
     let mut view = LibraryView::default();
     view.attach(window);
     view.word(window, say);
-    view.set_width(Tab::Media, 660.0);
-    view.set_width(Tab::Generators, 660.0);
-    view.set_width(Tab::Effects, 660.0);
     let data = window.global::<LibraryData>();
     let list = |tab: usize| data.get_lists().row_data(tab).unwrap();
     // Every tab that a leaf shows has a list of its own, so none says it is shown elsewhere.
-    view.show(&[Tab::Media, Tab::Generators, Tab::Effects]);
+    view.show(&[
+        (Tab::Media, 660.0),
+        (Tab::Generators, 660.0),
+        (Tab::Effects, 660.0),
+    ]);
     view.draw(window, &state.project, &media, say);
     assert_eq!(list(0).items.row_count(), before + 3);
     assert!(list(1).items.row_count() > 20);
     assert!(list(2).items.row_count() > 10);
     assert_eq!(list(0).empty.as_str(), "");
-    view.show(&[Tab::Media]);
+    view.show(&[(Tab::Media, 660.0)]);
     let first = list(0).items.row_data(0).unwrap();
     assert_eq!(first.badge.as_str(), (say.plain)("vj.media.still"));
     shoot(1920, 1080, "v5a-media.png");
@@ -1267,19 +1268,18 @@ fn library(
         assert_eq!(list(0).items.row_count(), before + 3);
     }
 
-    view.show(&[Tab::Generators]);
+    view.show(&[(Tab::Generators, 660.0)]);
     view.draw(window, &state.project, &media, say);
     assert!(list(1).items.row_count() > 20);
     shoot(1920, 1080, "v5a-generators.png");
     // The larger copy opens over the dock, with its own title, and closes with the same key.
     data.set_expanded(1);
-    view.show(&[Tab::Media, Tab::Generators]);
-    view.set_width(Tab::Generators, 800.0);
+    view.show(&[(Tab::Media, 660.0), (Tab::Generators, 800.0)]);
     view.draw(window, &state.project, &media, say);
     shoot(1920, 1080, "v5a-generators-expanded.png");
     data.set_expanded(-1);
-    view.show(&[Tab::Generators]);
-    view.show(&[Tab::Effects]);
+    view.show(&[(Tab::Generators, 660.0)]);
+    view.show(&[(Tab::Effects, 660.0)]);
     view.draw(window, &state.project, &media, say);
     assert!(list(2).content_height > 600.0);
     shoot(1920, 1080, "v5a-effects.png");
@@ -1322,7 +1322,6 @@ fn library(
             presets: &[],
         }
     };
-    view.set_width(Tab::Effects, 660.0);
     view.changed();
     view.draw(window, &state.project, &plain, say);
     let items = list(2).items;
@@ -1345,7 +1344,7 @@ fn library(
     view.draw(window, &state.project, &media, say);
     // A narrower panel puts fewer in a row, so it is taller.
     let wide = list(2).content_height;
-    view.set_width(Tab::Effects, 300.0);
+    view.show(&[(Tab::Effects, 300.0)]);
     view.draw(window, &state.project, &media, say);
     assert!(list(2).content_height > wide);
 

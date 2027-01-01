@@ -51,8 +51,8 @@ pub struct Dock {
 pub struct Shown {
     /// The tabs of the inspector, in the order of the leaves.
     pub inspectors: Vec<Inspected>,
-    /// The tabs of the library that a leaf (or the larger copy over the dock) shows.
-    library: Vec<Browsed>,
+    /// The tabs of the library that a leaf (or the larger copy over the dock) shows, and the width of each.
+    library: Vec<(Browsed, f32)>,
     monitors: Vec<(String, MonitorKind)>,
 }
 
@@ -450,7 +450,7 @@ impl VjEditor {
                     .and_then(|id| Some((id, Panel::of(id, &state.current)?)))
                 {
                     Some((_, Panel::Inspector(tab))) => shown.inspectors.push(tab),
-                    Some((_, Panel::Library(tab))) => shown.library.push(tab),
+                    Some((_, Panel::Library(tab))) => shown.library.push((tab, leaf.rect.w)),
                     Some((id, Panel::Monitor(kind))) => shown.monitors.push((id.clone(), kind)),
                     None => {}
                 }
@@ -466,12 +466,13 @@ impl VjEditor {
         inspector.set_visible(&shown.inspectors);
         drop(inspector);
         let expanded = self.window.global::<crate::LibraryData>().get_expanded();
-        if let Some(tab) = Browsed::from_index(expanded)
-            && !shown.library.contains(&tab)
-        {
-            shown.library.push(tab);
+        let mut library = self.library.borrow_mut();
+        // A tab is laid out once: for the larger copy while that is open.
+        if let Some(tab) = Browsed::from_index(expanded) {
+            shown.library.retain(|(docked, _)| *docked != tab);
+            shown.library.push((tab, library.larger));
         }
-        self.library.borrow_mut().show(&shown.library);
+        library.show(&shown.library);
         shown
     }
 
