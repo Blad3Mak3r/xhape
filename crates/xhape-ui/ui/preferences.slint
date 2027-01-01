@@ -5,6 +5,7 @@ import { Theme } from "theme.slint";
 import { Button, IconButton, Select, Field, TextField, MenuEntry, Checkbox, ModalDialog } from "widgets.slint";
 import { PageList, PreferencePage } from "widgets/page-list.slint";
 import { VerticalPane } from "scroll.slint";
+import { DmxViewer } from "dmx-viewer.slint";
 
 export struct PreferenceRow {
     id: string, label: string, value: string, detail: string, fault: bool, options: [MenuEntry], current: int,
@@ -58,6 +59,20 @@ export component PreferencesWindow inherits BaseWindow {
     in property <string> web-url;
     in property <string> web-other-url;
     in property <image> web-qr;
+    /// The Art-Net page is shown and its input listens.
+    in property <bool> dmx-page;
+    in property <[MenuEntry]> dmx-universes;
+    in property <int> dmx-current: -1;
+    in property <[int]> dmx-levels;
+    in property <[string]> dmx-uses;
+    /// Some channel of the universe shown drives something.
+    in property <bool> dmx-mapped;
+    in property <string> dmx-sender;
+    in property <string> dmx-packets;
+    in property <bool> dmx-silent;
+    /// The universe to show; none shows the first one heard.
+    out property <string> dmx-wanted;
+    callback read-dmx();
     private property <string> banned;
     private property <ProjectRoute> removal;
     private property <ProjectRoute> draft;
@@ -94,6 +109,12 @@ export component PreferencesWindow inherits BaseWindow {
         else if row.signal.kind == "show" { ProjectOutputs.set(row.id, "", n); }
         else if row.project { root.draft = row.signal; root.draft.sacn = n == 1; ProjectOutputs.change(root.draft, false); }
         else { root.edit(row.id, "", n); }
+    }
+
+    Timer {
+        interval: 50ms;
+        running: root.dmx-page;
+        triggered => { root.read-dmx(); }
     }
 
     VerticalLayout {
@@ -359,6 +380,17 @@ export component PreferencesWindow inherits BaseWindow {
                                     }
                                 }
                             }
+                        }
+                        if root.dmx-page: DmxViewer {
+                            universes: root.dmx-universes;
+                            current: root.dmx-current;
+                            levels: root.dmx-levels;
+                            uses: root.dmx-uses;
+                            mapped: root.dmx-mapped;
+                            sender: root.dmx-sender;
+                            packets: root.dmx-packets;
+                            silent: root.dmx-silent;
+                            picked(n) => { root.dmx-wanted = root.dmx-universes[n].label; root.read-dmx(); }
                         }
                     }
                 }

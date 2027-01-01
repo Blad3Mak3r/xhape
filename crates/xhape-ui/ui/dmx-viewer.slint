@@ -1,0 +1,117 @@
+import { Theme } from "theme.slint";
+import { Field, Lamp, LampState, MenuEntry, Select, TipBubble } from "widgets.slint";
+
+component MappedMark inherits Rectangle {
+    width: 6px; height: 6px;
+    background: Theme.phosphor;
+}
+
+// A channel: its number over its value, and the level as a fill from the bottom. One that drives something of the show
+// has the outline and the square of a mapped control, and says what on hover.
+component DmxCell inherits Rectangle {
+    in property <int> channel;
+    in property <int> level;
+    in property <string> use;
+    background: Theme.screen;
+    accessible-role: text;
+    accessible-label: "\{root.channel}: \{root.level}";
+    accessible-description: root.use;
+    Rectangle {
+        y: parent.height - self.height;
+        height: parent.height * root.level / 255;
+        background: Theme.phosphor-dim.with-alpha(0.55);
+    }
+    Text {
+        x: 3px; y: 1px;
+        text: root.channel;
+        color: root.level > 0 ? Theme.ink : Theme.ink-faint;
+        font-size: Theme.text-key;
+        accessible-role: none;
+    }
+    Text {
+        x: parent.width - self.width - 3px; y: parent.height - self.height - 1px;
+        text: root.level;
+        color: root.level > 0 ? Theme.ink : Theme.ink-faint;
+        font-size: Theme.text-status; font-family: Theme.font-measure;
+        accessible-role: none;
+    }
+    if root.use != "": Rectangle {
+        border-width: 1px; border-color: Theme.phosphor;
+        MappedMark { x: parent.width - self.width - 3px; y: 3px; }
+        Tooltip { TipBubble { text: root.use; } }
+    }
+}
+
+// The DMX channels the Art-Net input hears, one universe at a time.
+export component DmxViewer inherits VerticalLayout {
+    in property <[MenuEntry]> universes;
+    in property <int> current: -1;
+    in property <[int]> levels;
+    /// What each channel drives, empty for one that drives nothing.
+    in property <[string]> uses;
+    in property <bool> mapped;
+    in property <string> sender;
+    in property <string> packets;
+    in property <bool> silent;
+    callback picked(int);
+    private property <int> columns: 16;
+    spacing: Theme.space-md;
+
+    Rectangle { height: 1px; background: Theme.rule; }
+    Text {
+        text: @tr("prefs.dmxView" => "Channels received");
+        color: Theme.ink; font-size: 14px; font-weight: Theme.weight-bold;
+    }
+    if root.universes.length == 0: Text {
+        text: @tr("prefs.dmxView.none" => "No DMX has arrived yet. Send Art-Net from the console to the address of this computer, or by broadcast.");
+        color: Theme.ink-dim; wrap: word-wrap;
+    }
+    if root.universes.length > 0: HorizontalLayout {
+        spacing: Theme.space-lg;
+        Field {
+            horizontal-stretch: 0;
+            label: @tr("prefs.dmxView.universe" => "Universe shown");
+            Select {
+                width: 160px;
+                accessible-label: @tr("prefs.dmxView.universe" => "Universe shown");
+                options: root.universes; current: root.current;
+                picked(n) => { root.picked(n); }
+            }
+        }
+        VerticalLayout {
+            alignment: end;
+            HorizontalLayout {
+                height: Theme.control-h;
+                spacing: Theme.space-sm;
+                Lamp { y: (parent.height - self.height) / 2; state: root.silent ? LampState.fault : LampState.on; }
+                Text {
+                    vertical-alignment: center; overflow: elide;
+                    color: root.silent ? Theme.signal : Theme.ink-dim;
+                    text: root.silent ? @tr("prefs.dmxView.silent" => "No signal from {}: these are the last values", root.sender)
+                        : @tr("prefs.dmxView.live" => "Receiving from {} · {} packets", root.sender, root.packets);
+                }
+            }
+        }
+    }
+    if root.universes.length > 0 && root.mapped: HorizontalLayout {
+        alignment: start; spacing: Theme.space-sm;
+        VerticalLayout { alignment: center; MappedMark { } }
+        Text {
+            text: @tr("prefs.dmxView.mapped" => "Assigned in this show: point at the channel to see what it controls");
+            color: Theme.ink-dim; font-size: Theme.text-status; vertical-alignment: center;
+        }
+    }
+    if root.universes.length > 0: grid := Rectangle {
+        private property <length> cell: self.width / root.columns;
+        height: ceil(root.levels.length / root.columns) * 36px + 1px;
+        for level[i] in root.levels: DmxCell {
+            x: mod(i, root.columns) * grid.cell + 1px;
+            y: floor(i / root.columns) * 36px + 1px;
+            width: grid.cell - 1px;
+            height: 35px;
+            channel: i + 1;
+            level: level;
+            use: root.uses[i];
+        }
+    }
+}

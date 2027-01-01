@@ -8,7 +8,9 @@
 //! A console sends **every channel of a universe about 44 times a second**, moved or not, so only
 //! a change is news: a fader that rests says nothing and a button that is held presses once.
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
+use std::net::IpAddr;
+use std::sync::{Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 use xhape_project::vj_mapping::{DMX_CHANNELS, Heard, Source};
@@ -117,6 +119,77 @@ impl DmxState {
         let universe = self.universes.get(&universe)?;
         let at = usize::from(channel.checked_sub(1)?);
         (at < universe.seen).then(|| universe.values[at])
+    }
+}
+
+/// How long a universe may say nothing before it counts as silent: a console at rest may repeat its channels only every
+/// four seconds.
+const SILENT: Duration = Duration::from_secs(5);
+
+struct Monitored {
+    values: Vec<u8>,
+    sender: IpAddr,
+    packets: u64,
+    at: Instant,
+}
+
+/// What the Art-Net input hears now, for the DMX viewer of the preferences to show.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DmxView {
+    /// Every universe heard since the input was opened, in order.
+    pub universes: Vec<u16>,
+    /// The one the rest is about.
+    pub universe: u16,
+    /// Its channels, the first being channel 1, up to the last one the console sends.
+    pub values: Vec<u8>,
+    /// Who sent the last packet of it.
+    pub sender: IpAddr,
+    pub packets: u64,
+    /// Nothing of it has arrived for [`SILENT`]: the values are the last ones.
+    pub silent: bool,
+}
+
+/// The last packet of each universe, written by the socket thread and read by the DMX viewer.
+#[derive(Default)]
+pub struct DmxMonitor(Mutex<BTreeMap<u16, Monitored>>);
+
+impl DmxMonitor {
+    /// Keeps `frame`, which `sender` sent and arrived at `now`.
+    pub fn observe(&self, frame: &DmxFrame, sender: IpAddr, now: Instant) {
+        let mut universes = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        if universes.len() >= MAX_UNIVERSES && !universes.contains_key(&frame.universe) {
+            return;
+        }
+        let kept = universes.entry(frame.universe).or_insert(Monitored {
+            values: Vec::new(),
+            sender,
+            packets: 0,
+            at: now,
+        });
+        // A shorter packet leaves the other channels as they were, as the mappings see them.
+        if kept.values.len() < frame.data.len() {
+            kept.values.resize(frame.data.len(), 0);
+        }
+        kept.values[..frame.data.len()].copy_from_slice(&frame.data);
+        kept.sender = sender;
+        kept.packets += 1;
+        kept.at = now;
+    }
+
+    /// The universe `wanted`, or the first one heard when that one was not; `None` while nothing has arrived.
+    pub fn view(&self, wanted: Option<u16>, now: Instant) -> Option<DmxView> {
+        let universes = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        let (&universe, kept) = wanted
+            .and_then(|wanted| universes.get_key_value(&wanted))
+            .or_else(|| universes.first_key_value())?;
+        Some(DmxView {
+            universes: universes.keys().copied().collect(),
+            universe,
+            values: kept.values.clone(),
+            sender: kept.sender,
+            packets: kept.packets,
+            silent: now.saturating_duration_since(kept.at) >= SILENT,
+        })
     }
 }
 
@@ -438,6 +511,27 @@ mod tests {
 
         assert!(state.update(&frame(1, &[1, 2, 200, 200])).is_empty());
         assert_eq!(state.value(1, 3), Some(200));
+    }
+
+    #[test]
+    fn the_monitor_should_show_the_wanted_universe_or_the_first_heard() {
+        let monitor = DmxMonitor::default();
+        let (one, two) = (IpAddr::from([10, 0, 0, 1]), IpAddr::from([10, 0, 0, 2]));
+        assert_eq!(monitor.view(Some(3), at(0)), None);
+
+        monitor.observe(&frame(3, &[1, 2, 3]), one, at(0));
+        monitor.observe(&frame(0, &[9]), two, at(0));
+        monitor.observe(&frame(3, &[7]), two, at(100));
+
+        let view = monitor.view(Some(3), at(200)).unwrap();
+        assert_eq!(view.universes, vec![0, 3]);
+        assert_eq!((view.universe, view.packets), (3, 2));
+        assert_eq!(view.values, vec![7, 2, 3], "a short packet keeps the rest");
+        assert_eq!(view.sender, two);
+        assert!(!view.silent);
+        assert!(monitor.view(Some(3), at(5_100)).unwrap().silent);
+        assert_eq!(monitor.view(Some(8), at(200)).unwrap().universe, 0);
+        assert_eq!(monitor.view(None, at(200)).unwrap().values, vec![9]);
     }
 
     fn source(channel: u16, fine: Option<u16>) -> Source {

@@ -3,6 +3,7 @@
 //! the header with the filter, the files and the OSC feedback. The backend keeps and checks the mappings; every row
 //! here comes to one of its edits (`VjOp::SetMapping` and the rest), which the screen makes as one step of undo.
 
+use std::collections::BTreeMap;
 use std::rc::Rc;
 
 use xhape_project::VideoAsset;
@@ -114,6 +115,31 @@ fn layer_named(vj: &Vj, id: &str) -> Word {
         .iter()
         .find(|layer| layer.id == id)
         .map_or_else(missing, |layer| layer_word(vj, layer))
+}
+
+/// What each DMX channel of `universe` drives, as its source and its target, for the DMX viewer. A 16-bit mapping is
+/// under both of its channels; one that waits for its slot to be filled drives nothing.
+pub fn dmx_uses(vj: &Vj, videos: &[VideoAsset], universe: u16) -> BTreeMap<u16, Vec<Word>> {
+    let mut uses = BTreeMap::<u16, Vec<Word>>::new();
+    for mapping in vj.mappings.iter().filter(|mapping| !mapping.parked) {
+        let Source::Artnet {
+            universe: of,
+            channel,
+            fine,
+        } = mapping.source
+        else {
+            continue;
+        };
+        if of != universe {
+            continue;
+        }
+        let target = target_word(vj, videos, &mapping.target);
+        let word = Word::join(vec![source_label(&mapping.source), target], " → ");
+        for channel in [Some(channel), fine].into_iter().flatten() {
+            uses.entry(channel).or_default().push(word.clone());
+        }
+    }
+    uses
 }
 
 /// What a target is called in the list: where it is, then what of it.

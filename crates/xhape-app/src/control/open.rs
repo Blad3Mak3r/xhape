@@ -14,6 +14,10 @@ impl Control {
         self.engine.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
+    pub(super) fn dmx_view(&self, wanted: Option<u16>) -> Option<DmxView> {
+        self.lock().running.artnet.as_ref()?.view(wanted)
+    }
+
     pub(super) fn view(&self) -> ControlView {
         let (inputs, midi_error) = match devices::list_midi_inputs() {
             Ok(ports) => (ports, None),

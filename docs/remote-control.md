@@ -146,7 +146,14 @@ A lighting console can drive the VJ grid like a MIDI controller. Enable it in **
 (off by default). Xhape listens on **UDP port 6454**, the protocol's own, on every interface, whichever
 [the lights are sent by](dmx-lighting.md#choose-the-network-interface), and shares the port with other programs (`SO_REUSEADDR`), so
 a console monitor on the same machine does not stop it. The page shows the state (**Listening**, or the reason, such as
-a bad interface address) and counts the **packets** received. An optional **universe** keeps only that Port-Address.
+a bad interface address). An optional **universe** keeps only that Port-Address.
+
+**Channels received.** While the input listens, the same page shows the DMX that arrives: every channel of a universe with
+its number, its value from 0 to 255 and a fill as high as the level, the address of the sender and the packets counted. With
+several universes, **Universe shown** picks one of those heard; it changes only what you see, never what the mappings
+hear. A universe that sends nothing for 5 seconds reads **No signal** and keeps its last values. A channel
+that a mapping of the show uses has a green outline and a square, and pointing at it says what it drives; a 16-bit mapping
+marks both of its channels.
 
 Only **ArtDmx** (opcode `0x5000`, Art-Net 4 header `Art-Net\0`, protocol 14 or later) is read; polls, replies, other
 opcodes and cut or malformed packets are ignored. A universe is its 15-bit **Port-Address** (net, sub-net, universe),

@@ -13571,6 +13571,30 @@ msgctxt "prefs.artnetHint"
 msgid "A lighting console can control Xhape over Art-Net. Enable it only on a network you trust."
 msgstr "Una mesa de luces puede controlar Xhape por Art-Net. Actívalo solo en una red de confianza."
 
+msgctxt "prefs.dmxView"
+msgid "Channels received"
+msgstr "Canales recibidos"
+
+msgctxt "prefs.dmxView.none"
+msgid "No DMX has arrived yet. Send Art-Net from the console to the address of this computer, or by broadcast."
+msgstr "Aún no ha llegado DMX. Envía Art-Net desde la mesa a la dirección de este equipo, o por broadcast."
+
+msgctxt "prefs.dmxView.universe"
+msgid "Universe shown"
+msgstr "Universo mostrado"
+
+msgctxt "prefs.dmxView.silent"
+msgid "No signal from {}: these are the last values"
+msgstr "Sin señal de {}: estos son los últimos valores"
+
+msgctxt "prefs.dmxView.live"
+msgid "Receiving from {} · {} packets"
+msgstr "Recibiendo de {} · {} paquetes"
+
+msgctxt "prefs.dmxView.mapped"
+msgid "Assigned in this show: point at the channel to see what it controls"
+msgstr "Asignado en este show: pasa el ratón por el canal para ver qué controla"
+
 msgctxt "prefs.timecodeHint"
 msgid "Where the timecode that an external device sends comes in."
 msgstr "Por dónde entra el código de tiempo que envía un dispositivo externo."

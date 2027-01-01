@@ -4,10 +4,12 @@ use crate::{
     MenuEntry, PreferencePage, PreferenceRow, PreferencesWindow as Window, Theme, Words, editor,
 };
 use slint::winit_030::WinitWindowAccessor;
-use slint::{ComponentHandle, Model, ModelRc, SharedString};
+use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel};
 use std::sync::atomic::{AtomicI32, Ordering};
 use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 use xhape_app::control::bindings;
+use xhape_app::vj_view::inspector::dmx_uses;
 use xhape_app::{
     App,
     control::{ControlPrefs, ControlView, LinkState},
@@ -16,6 +18,7 @@ use xhape_app::{
     web::{Mode, Role, WebView},
 };
 use xhape_core::FrameRate;
+use xhape_engine::artnet::DmxView;
 use xhape_engine::control::{Feedback, TriggerKind};
 use xhape_engine::network::{self, NetworkInterface};
 use xhape_project::Autosave;
@@ -349,6 +352,7 @@ impl Data {
             None => Default::default(),
         });
         w.set_web_page(page == Page::Web);
+        w.set_dmx_page(page == Page::Artnet && matches!(self.links[2], LinkState::Listening(_)));
         let web = self.web.as_ref().filter(|_| page == Page::Web);
         web::draw_address(w, web);
         let mut rows = vec![];
@@ -994,6 +998,67 @@ impl Data {
             }
         }
         w.set_rows(ModelRc::from(rows.as_slice()));
+    }
+}
+
+/// Shows what the Art-Net input hears. It runs many times a second, so it only touches what changed.
+fn draw_dmx(w: &Window, levels: &VecModel<i32>, view: Option<DmxView>) {
+    let Some(view) = view else {
+        w.set_dmx_universes(Default::default());
+        return;
+    };
+    let names = view.universes.iter().map(|universe| universe.to_string());
+    if !w
+        .get_dmx_universes()
+        .iter()
+        .map(|e| e.label)
+        .eq(names.clone())
+    {
+        let entries: Vec<_> = names
+            .map(|name| MenuEntry {
+                label: name.into(),
+                ..Default::default()
+            })
+            .collect();
+        w.set_dmx_universes(ModelRc::from(entries.as_slice()));
+    }
+    let current = view.universes.iter().position(|u| *u == view.universe);
+    w.set_dmx_current(current.map_or(-1, |at| at as i32));
+    w.set_dmx_sender(view.sender.to_string().into());
+    w.set_dmx_packets(view.packets.to_string().into());
+    w.set_dmx_silent(view.silent);
+    if levels.row_count() != view.values.len() {
+        levels.set_vec(view.values.into_iter().map(i32::from).collect::<Vec<_>>());
+        return;
+    }
+    for (at, value) in view.values.into_iter().map(i32::from).enumerate() {
+        if levels.row_data(at) != Some(value) {
+            levels.set_row_data(at, value);
+        }
+    }
+}
+
+/// How often the DMX viewer reads the mappings again: they can be learned while it is open.
+const DMX_USES: Duration = Duration::from_secs(1);
+
+/// Shows what each channel of `universe` drives in `project`.
+fn draw_dmx_uses(w: &Window, project: &xhape_project::Project, universe: u16) {
+    let words = w.global::<Words>();
+    let plain = |key: &str| words.invoke_label(key.into()).to_string();
+    let with = |key: &str, value: &str| words.invoke_label1(key.into(), value.into()).to_string();
+    let mut uses =
+        vec![SharedString::default(); usize::from(xhape_project::vj_mapping::DMX_CHANNELS)];
+    let driven = dmx_uses(&project.vj, &project.videos, universe);
+    w.set_dmx_mapped(!driven.is_empty());
+    for (channel, targets) in driven {
+        let said: Vec<_> = targets.iter().map(|t| t.text(&plain, &with)).collect();
+        if let Some(slot) = uses.get_mut(usize::from(channel).wrapping_sub(1)) {
+            *slot = said.join("\n").into();
+        }
+    }
+    // A new model would close the tip under the pointer.
+    if !w.get_dmx_uses().iter().eq(uses.iter().cloned()) {
+        w.set_dmx_uses(ModelRc::from(uses.as_slice()));
     }
 }
 
@@ -1649,6 +1714,7 @@ pub fn create(
         mode: Some(if vj.is_some() { Mode::Vj } else { Mode::Cue }),
         ..Default::default()
     }));
+    let mapped = vj.clone();
     let output = w.global::<crate::ProjectOutputs>();
     let owner = editor.clone();
     let backend = app.clone();
@@ -1843,6 +1909,28 @@ pub fn create(
             });
         });
     });
+    let levels = std::rc::Rc::new(VecModel::default());
+    w.set_dmx_levels(levels.clone().into());
+    // The universe whose mappings are shown, and when they were read.
+    let drawn = std::cell::Cell::new(None::<(u16, Instant)>);
+    let weak = w.as_weak();
+    let backend = app.clone();
+    w.on_read_dmx(move || {
+        // The window is hidden, not dropped, when it is closed.
+        if let Some(w) = weak.upgrade().filter(|w| w.window().is_visible()) {
+            let view = backend.dmx_view(w.get_dmx_wanted().parse().ok());
+            if let Some(universe) = view.as_ref().map(|view| view.universe)
+                && let Some(vj) = mapped.as_ref().and_then(|vj| vj.upgrade())
+                && drawn
+                    .get()
+                    .is_none_or(|(of, at)| of != universe || at.elapsed() >= DMX_USES)
+            {
+                draw_dmx_uses(&w, &vj.project(), universe);
+                drawn.set(Some((universe, Instant::now())));
+            }
+            draw_dmx(&w, &levels, view);
+        }
+    });
     let weak = w.as_weak();
     let shared = data.clone();
     let stop = app.clone();
@@ -2013,6 +2101,60 @@ mod tests {
         assert!(!has(&folded, Page::Ltc) && has(&folded, Page::Midi));
         // The header keeps the lamp of the page it hides.
         assert!(folded[w.get_chosen_row() as usize].group);
+    }
+
+    #[test]
+    fn the_dmx_viewer_should_follow_what_the_input_hears() {
+        i_slint_backend_testing::init_no_event_loop();
+        let w = Window::new().unwrap();
+        let mut state = Data {
+            mode: Some(Mode::Vj),
+            ..Default::default()
+        };
+        w.set_page(Page::Artnet.index());
+        state.draw(&w);
+        assert!(!w.get_dmx_page(), "the input is off");
+        state.links[2] = LinkState::Listening("0.0.0.0:6454".into());
+        state.draw(&w);
+        assert!(w.get_dmx_page());
+
+        let levels = std::rc::Rc::new(VecModel::default());
+        w.set_dmx_levels(levels.clone().into());
+        let heard = |universe, values: &[u8]| DmxView {
+            universes: vec![0, 3],
+            universe,
+            values: values.to_vec(),
+            sender: [10, 0, 0, 9].into(),
+            packets: 7,
+            silent: false,
+        };
+        let shown = || w.get_dmx_levels().iter().collect::<Vec<_>>();
+        draw_dmx(&w, &levels, Some(heard(3, &[0, 128, 255])));
+        assert_eq!((w.get_dmx_current(), shown()), (1, vec![0, 128, 255]));
+        assert_eq!(w.get_dmx_sender(), "10.0.0.9");
+        draw_dmx(&w, &levels, Some(heard(3, &[0, 129, 255])));
+        assert_eq!(shown(), vec![0, 129, 255]);
+        draw_dmx(&w, &levels, Some(heard(0, &[5])));
+        assert_eq!((w.get_dmx_current(), shown()), (0, vec![5]));
+        let mut project = xhape_project::Project::new("Show", FrameRate::Fps25);
+        draw_dmx_uses(&w, &project, 3);
+        assert!(!w.get_dmx_mapped());
+        project.vj.mappings = serde_json::from_value(serde_json::json!([{
+            "id": "m", "source": {"type": "artnet", "universe": 3, "channel": 2},
+            "target": {"kind": "compositionMaster"}, "min": 0.0, "max": 1.0,
+        }]))
+        .unwrap();
+        draw_dmx_uses(&w, &project, 3);
+        assert!(w.get_dmx_mapped());
+        let uses: Vec<_> = w.get_dmx_uses().iter().collect();
+        assert!(uses[0].is_empty() && uses[1].starts_with("DMX 3:2 → "));
+        assert!(!uses[1].contains("vj.map"), "{}", uses[1]);
+        draw_dmx(&w, &levels, None);
+        assert_eq!(w.get_dmx_universes().row_count(), 0);
+
+        w.set_page(Page::Midi.index());
+        state.draw(&w);
+        assert!(!w.get_dmx_page());
     }
 
     #[test]

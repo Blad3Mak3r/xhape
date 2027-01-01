@@ -2106,3 +2106,42 @@ fn an_outline_and_a_chaser_should_choose_their_slices() {
     assert!(matches!(row.control, Control::Note));
     assert_eq!(row.label, Word::key("vj.gen.slicesNone"));
 }
+
+#[test]
+fn the_dmx_viewer_should_name_what_each_channel_of_its_universe_drives() {
+    let (mut project, layer, clip) = strobe();
+    let mapping = |channel: u16, fine: Option<u16>, universe: u16, target: serde_json::Value| {
+        serde_json::from_value::<xhape_project::vj_mapping::Mapping>(serde_json::json!({
+            "id": format!("m{universe}:{channel}"),
+            "source": { "type": "artnet", "universe": universe, "channel": channel, "fine": fine },
+            "target": target, "min": 0.0, "max": 1.0,
+        }))
+        .unwrap()
+    };
+    let master = serde_json::json!({ "kind": "layerMaster", "layer": layer });
+    let launch = serde_json::json!({ "kind": "clipLaunch", "clip": clip });
+    let mut parked = mapping(9, None, 1, launch.clone());
+    parked.parked = true;
+    project.vj.mappings = vec![
+        mapping(1, Some(2), 1, master.clone()),
+        mapping(2, None, 1, launch),
+        mapping(5, None, 0, master),
+        parked,
+    ];
+
+    let uses = dmx_uses(&project.vj, &project.videos, 1);
+    let said = |channel: u16| -> Vec<String> {
+        let words = uses[&channel].iter();
+        words
+            .map(|word| {
+                word.text(&|key| key.to_owned(), &|key, value| {
+                    format!("{key} {value}")
+                })
+            })
+            .collect()
+    };
+    assert_eq!(uses.keys().copied().collect::<Vec<_>>(), vec![1, 2]);
+    assert!(said(1)[0].starts_with("DMX 1:1/2 → "), "{:?}", said(1));
+    assert_eq!(said(2).len(), 2);
+    assert!(said(2)[1].starts_with("DMX 1:2 → "));
+}

@@ -15,7 +15,7 @@ use std::time::{Duration, Instant};
 
 use midir::{Ignore, MidiInput};
 
-use crate::artnet::{ARTNET_PORT, DmxFrame, parse_art_dmx};
+use crate::artnet::{ARTNET_PORT, DmxFrame, DmxMonitor, DmxView, parse_art_dmx};
 use crate::control::{ControlAction, KeyMsg, MidiMsg, OscMessage, decode_midi_message, decode_osc};
 use crate::devices::{DeviceError, MIDI_SILENT, find_by_name, list_midi_inputs};
 use crate::virtual_port;
@@ -240,6 +240,7 @@ impl Drop for OscListener {
 pub struct ArtnetListener {
     port: u16,
     packets: Arc<AtomicU64>,
+    monitor: Arc<DmxMonitor>,
     stop: Arc<AtomicBool>,
     thread: Option<JoinHandle<()>>,
 }
@@ -272,16 +273,19 @@ impl ArtnetListener {
         socket.set_read_timeout(Some(POLL))?;
         let port = socket.local_addr()?.port();
         let packets = Arc::new(AtomicU64::new(0));
+        let monitor = Arc::new(DmxMonitor::default());
         let stop = Arc::new(AtomicBool::new(false));
         let thread = thread::Builder::new()
             .name("xhape-artnet-in".into())
             .spawn({
                 let (stop, packets) = (Arc::clone(&stop), Arc::clone(&packets));
-                move || run_artnet(&socket, &inputs, universe, &packets, &stop)
+                let monitor = Arc::clone(&monitor);
+                move || run_artnet(&socket, &inputs, universe, &packets, &monitor, &stop)
             })?;
         Ok(Self {
             port,
             packets,
+            monitor,
             stop,
             thread: Some(thread),
         })
@@ -296,6 +300,11 @@ impl ArtnetListener {
         self.packets.load(Ordering::Relaxed)
     }
 
+    /// The channels of the universe `wanted`, or of the first one heard; `None` while nothing has arrived.
+    pub fn view(&self, wanted: Option<u16>) -> Option<DmxView> {
+        self.monitor.view(wanted, Instant::now())
+    }
+
     /// The counter, to read after the listener moved.
     pub fn counter(&self) -> Arc<AtomicU64> {
         Arc::clone(&self.packets)
@@ -307,12 +316,13 @@ fn run_artnet(
     inputs: &Sender<Input>,
     universe: Option<u16>,
     packets: &AtomicU64,
+    monitor: &DmxMonitor,
     stop: &AtomicBool,
 ) {
     let mut packet = [0_u8; PACKET];
     let mut allowance = Allowance::new(NETWORK_RATE, Instant::now());
     while !stop.load(Ordering::Relaxed) {
-        let Ok(length) = socket.recv(&mut packet) else {
+        let Ok((length, sender)) = socket.recv_from(&mut packet) else {
             continue;
         };
         let Some(frame) = parse_art_dmx(&packet[..length]) else {
@@ -321,10 +331,12 @@ fn run_artnet(
         if universe.is_some_and(|wanted| wanted != frame.universe) {
             continue;
         }
-        if !allowance.take(Instant::now()) {
+        let now = Instant::now();
+        if !allowance.take(now) {
             continue;
         }
         packets.fetch_add(1, Ordering::Relaxed);
+        monitor.observe(&frame, sender.ip(), now);
         let _ = inputs.send(Input::Dmx(frame));
     }
 }
@@ -447,6 +459,9 @@ mod tests {
         };
         assert_eq!((frame.universe, frame.data), (2, vec![3, 4]));
         assert_eq!(listener.packets(), 1, "only the wanted universe is counted");
+        let view = listener.view(Some(1)).unwrap();
+        assert_eq!((view.universes, view.values), (vec![2], vec![3, 4]));
+        assert_eq!(view.sender, std::net::IpAddr::from([127, 0, 0, 1]));
     }
 
     #[test]
