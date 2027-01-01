@@ -506,7 +506,7 @@ mod tests {
             invert: false,
             hidden: false,
             smooth: false,
-            spans: Vec::new(),
+            added: Vec::new(),
         });
         screen
     }

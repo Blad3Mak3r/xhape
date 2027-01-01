@@ -174,7 +174,7 @@ fn free_form(
         .collect();
     Some(SliceShape {
         points,
-        spans: Vec::new(),
+        added: Vec::new(),
     })
 }
 

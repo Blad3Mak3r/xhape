@@ -22,12 +22,12 @@ pub struct Pointer {
     pub viewport: (f32, f32),
 }
 
-/// The points of a slice or a mask on a stage, and which of them the lines curve through and how far each turns.
+/// The points of a slice or a mask on a stage, and which of them the lines curve through and which were added to a curve.
 struct Edge {
     surface: Surface,
     points: Vec<Point>,
     curved: Vec<bool>,
-    spans: Vec<f32>,
+    added: Vec<f32>,
 }
 
 /// A slice with a mesh has none: its points are the crossings of the mesh.
@@ -47,7 +47,7 @@ fn edges(screen: &VideoScreen, stage: Stage, picture: Size) -> Vec<Edge> {
             surface: Surface::slice(&s.id),
             points,
             curved,
-            spans: s.shape.as_ref().map_or_else(Vec::new, |s| s.spans.clone()),
+            added: s.shape.as_ref().map_or_else(Vec::new, |s| s.added.clone()),
         }
     });
     // The masks are of the screen, so the input stage does not show them.
@@ -56,7 +56,7 @@ fn edges(screen: &VideoScreen, stage: Stage, picture: Size) -> Vec<Edge> {
         surface: Surface::mask(&m.id),
         points: m.points.clone(),
         curved: vec![m.smooth; m.points.len()],
-        spans: m.spans.clone(),
+        added: m.added.clone(),
     });
     slices.chain(masks).collect()
 }
@@ -113,7 +113,7 @@ impl Advanced {
                 let (after, along, far) = nearest_line(
                     &edge.points,
                     curved,
-                    &edge.spans,
+                    &edge.added,
                     pointer.at,
                     pointer.viewport,
                 )?;

@@ -5,7 +5,7 @@ use std::collections::HashMap;
 
 use serde::{Deserialize, Serialize};
 
-use super::mask::{curve_at, shape_points, valid_spans};
+use super::mask::{curve_at, shape_points, valid_added};
 use super::*;
 
 /// Most points the curves of a shape are flattened into.
@@ -30,10 +30,9 @@ pub struct ShapePoint {
 pub struct SliceShape {
     /// The outline, in order; 3 to [`MAX_MASK_POINTS`].
     pub points: Vec<ShapePoint>,
-    /// How much of a quarter turn the line from each point stands for, 0 to 1; empty when no point was added to a
-    /// curved line.
+    /// Which points were added to a curved line, and how far along it; 0 for the others, empty when none was.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub spans: Vec<f32>,
+    pub added: Vec<f32>,
 }
 
 /// A corner of a triangle a shape is drawn with: its place on the output and in the slice's part of the picture.
@@ -51,13 +50,13 @@ impl SliceShape {
                     curved: false,
                 })
                 .collect(),
-            spans: Vec::new(),
+            added: Vec::new(),
         }
     }
 
     pub(super) fn is_valid(&self) -> bool {
         (3..=MAX_MASK_POINTS).contains(&self.points.len())
-            && valid_spans(&self.spans, self.points.len())
+            && valid_added(&self.added, self.points.len())
             && self.points.iter().all(|p| {
                 LOCAL.contains(&p.input.x)
                     && LOCAL.contains(&p.input.y)
@@ -75,7 +74,7 @@ impl SliceShape {
     }
 
     fn flat(&self, points: &[Point], most: usize) -> Vec<Point> {
-        flatten(points, |i| self.points[i].curved, &self.spans, most)
+        flatten(points, |i| self.points[i].curved, &self.added, most)
     }
 
     /// The edge in the slice's part of the picture, its curves flattened, in `most` points or so.
@@ -198,7 +197,7 @@ impl Slice {
         self.mesh = None;
         self.shape = Some(SliceShape {
             points,
-            spans: Vec::new(),
+            added: Vec::new(),
         });
         self.fit_shape(size.width / size.height.max(1.0));
         if kind == MaskShape::Square {
@@ -408,7 +407,7 @@ fn in_part(part: Rect, rotation: f32, aspect: f32, p: Point) -> Point {
 pub(super) fn flatten(
     points: &[Point],
     curved: impl Fn(usize) -> bool,
-    spans: &[f32],
+    added: &[f32],
     most: usize,
 ) -> Vec<Point> {
     let n = points.len();
@@ -421,7 +420,7 @@ pub(super) fn flatten(
         outline.push(points[i]);
         if curved(i) || curved((i + 1) % n) {
             outline.extend(
-                (1..steps).map(|s| curve_at(points, &curved, spans, i, s as f32 / steps as f32)),
+                (1..steps).map(|s| curve_at(points, &curved, added, i, s as f32 / steps as f32)),
             );
         }
     }
@@ -433,7 +432,7 @@ pub(super) fn flatten(
 pub fn nearest_line(
     points: &[Point],
     curved: impl Fn(usize) -> bool,
-    spans: &[f32],
+    added: &[f32],
     at: Point,
     viewport: (f32, f32),
 ) -> Option<(usize, f32, f32)> {
@@ -452,7 +451,7 @@ pub fn nearest_line(
         .map(|(i, step, steps)| {
             let end = |step: usize| {
                 let t = step as f32 / steps as f32;
-                pixels(curve_at(points, &curved, spans, i, t))
+                pixels(curve_at(points, &curved, added, i, t))
             };
             let (a, b) = (end(step), end(step + 1));
             let (dx, dy) = (b.0 - a.0, b.1 - a.1);
@@ -864,7 +863,7 @@ mod tests {
         for p in of(&slices[0]) {
             let x = (p.x - (x0 + x1) / 2.0) / (x1 - x0);
             let y = (p.y - (y0 + y1) / 2.0) / (y1 - y0);
-            assert!((x.hypot(y) * 2.0 - 1.0).abs() < 0.012, "{p:?}");
+            assert!((x.hypot(y) * 2.0 - 1.0).abs() < 0.002, "{p:?}");
         }
         let remove = MappingOp::RemoveShapePoints {
             id: id(),
@@ -873,6 +872,6 @@ mod tests {
         };
         apply(&mut slices, remove, String::new).unwrap();
         assert_eq!(slices[0].ready_made(size), circle.ready_made(size));
-        assert!(slices[0].shape.as_ref().unwrap().spans.is_empty());
+        assert!(slices[0].shape.as_ref().unwrap().added.is_empty());
     }
 }
