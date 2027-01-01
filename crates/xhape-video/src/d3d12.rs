@@ -112,7 +112,7 @@ fn decoding_device(adapter: &IDXGIAdapter1) -> Option<ID3D12Device> {
 /// file is opened: Windows removes the device of a decoder whose size the card does not take, which is the one of
 /// every file open. A codec not known here is left to FFmpeg, which checks it too.
 pub(crate) fn takes(codec: Id, wide: bool, width: u32, height: u32) -> bool {
-    /// The answers so far, by adapter, profile, width and height: a question takes some 30 ms.
+    /// The answers so far, by adapter, profile, width and height: a question takes some 115 ms.
     static ANSWERS: Mutex<BTreeMap<(u64, u128, u32, u32), bool>> = Mutex::new(BTreeMap::new());
 
     let (profile, references) = match (codec, wide) {
