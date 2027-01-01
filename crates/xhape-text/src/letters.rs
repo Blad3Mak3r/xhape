@@ -43,6 +43,10 @@ const GLYPH_EM: f32 = 1440.0;
 /// The most pixels the pictures of a block's different glyphs take, more or less: what a texture of a GPU holds.
 const GLYPH_PIXELS: f32 = 24_000_000.0;
 
+/// How much steeper the edges of a picture are made when it is not drawn at its own size and place: measured, as many
+/// pixels are then part covered as when it is.
+const EDGE: f32 = 1.5;
+
 /// A glyph of a block, with its origin from the middle of the block.
 struct Letter {
     drawn: usize,
@@ -442,6 +446,13 @@ impl Lettering {
                     block_sin * turned[0][1] + block_cos * turned[1][1],
                 ],
             ];
+            let grown = (to[0][0] * to[1][1] - to[0][1] * to[1][0]).abs().sqrt();
+            // A small glyph is drawn at its own size, and its thin strokes would not stand it.
+            let edge = if em > SMALL_EM {
+                (grown * EDGE).max(1.0)
+            } else {
+                1.0
+            };
             let middle = middles[part];
             // Another glyph in its place has the same middle.
             let left = own.left + (own.width as f32 - drawn.width as f32) / 2.0;
@@ -472,6 +483,7 @@ impl Lettering {
                 start,
                 colour: pose.colour.unwrap_or(block.colour),
                 opacity: pose.opacity.clamp(0.0, 1.0),
+                edge,
             });
         }
         all

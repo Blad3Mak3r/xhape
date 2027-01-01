@@ -55,6 +55,9 @@ pub struct Quad {
     pub start: [f32; 2],
     pub colour: [u8; 3],
     pub opacity: f32,
+    /// How many times steeper its edge is made, which stretching its picture softened; 1 leaves it. Not for a glyph
+    /// with its own colours.
+    pub edge: f32,
 }
 
 /// A picture of letters over a clear background, each over the ones before it. They mix as the values of sRGB.
@@ -129,6 +132,7 @@ impl Lettering {
                 start,
                 colour: block.colour,
                 opacity: 1.0,
+                edge: 1.0,
             });
         }
         all
@@ -228,7 +232,9 @@ impl Lettering {
                 let u = dx * back[0][0] + dy * back[0][1] - 0.5;
                 let v = dx * back[1][0] + dy * back[1][1] - 0.5;
                 if !drawn.coloured {
-                    let a = sample(&drawn.bytes, size, u, v) * opacity;
+                    let cover = sample(&drawn.bytes, size, u, v);
+                    let cover = ((cover - 127.5) * quad.edge + 127.5).clamp(0.0, 255.0);
+                    let a = cover * opacity;
                     // Most pixels are outside the glyph, or the first drawn there.
                     if a < 0.5 {
                         continue;
