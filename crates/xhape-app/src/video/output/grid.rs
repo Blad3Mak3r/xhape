@@ -311,6 +311,7 @@ pub(super) fn quad_of(
         aspect,
         corners: slice.corners.map(|p| [p.x, p.y]),
         mesh: slice.mesh.clone(),
+        shape: slice.shape.as_ref().map(|shape| shape.triangles().into()),
         soft: [
             slice.soft_edge.left,
             slice.soft_edge.right,

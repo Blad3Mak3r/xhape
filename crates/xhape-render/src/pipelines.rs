@@ -168,6 +168,7 @@ pub(super) fn whole_quad() -> Quad {
         aspect: 1.0,
         corners: [[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0]],
         mesh: None,
+        shape: None,
         soft: [0.0; 4],
         gamma: 1.0,
         source: None,

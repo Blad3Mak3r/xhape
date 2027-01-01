@@ -58,7 +58,7 @@ mod tests;
 use thiserror::Error;
 pub use wgpu::rwh;
 use wgpu::rwh::{HasDisplayHandle, HasWindowHandle};
-use xhape_project::mapping::Mesh;
+use xhape_project::mapping::{Mesh, ShapeVertex};
 
 #[derive(Debug, Error)]
 pub enum RenderError {
@@ -90,6 +90,9 @@ pub struct Quad {
     pub corners: [[f32; 2]; 4],
     /// Bends the rectangle through the points of a mesh, which go before the corners.
     pub mesh: Option<Mesh>,
+    /// The triangles of a free-form shape, which go before the mesh and the corners: each vertex's place on the
+    /// window and in the rectangle, both from 0 to 1.
+    pub shape: Option<std::sync::Arc<[ShapeVertex]>>,
     /// How far in from its left, right, top and bottom edges the quad fades to black, each a
     /// fraction (0 to 1) of its width or height; 0 is a hard edge.
     pub soft: [f32; 4],
