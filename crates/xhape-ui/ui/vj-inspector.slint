@@ -732,7 +732,7 @@ component ParamRow inherits Rectangle {
         }
         header-touch := TouchArea {
             enabled: root.p.fold >= 0;
-            clicked => { header-keys.focus(); InspectorData.folded(root.at); }
+            clicked => { InspectorData.folded(root.at); }
         }
         HorizontalLayout {
             padding-left: Theme.space-md;

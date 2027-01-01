@@ -205,6 +205,7 @@ fn a_show_is_edited_played_and_saved_from_the_window() {
             edits_undo_and_redo();
             plays_and_stops();
             a_key_is_mapped_to_a_clip();
+            a_mapped_key_plays_whatever_was_clicked();
             waits_for_the_beat();
             a_synced_clip_waits_for_the_beat_by_itself();
             faders_are_one_step_each();
@@ -335,6 +336,42 @@ fn a_key_is_mapped_to_a_clip() {
     until("an empty cell stops its layer", |e| {
         cell(e, "Red").is_some_and(|cell| !cell.live)
     });
+}
+
+/// The Q of the step before plays its clip after a click that takes the focus to a control that is then gone, and after
+/// a typed number, which leaves the focus nowhere.
+fn a_mapped_key_plays_whatever_was_clicked() {
+    let plays = |after: &str| {
+        press(&[], "q");
+        until(&format!("the key plays the clip after {after}"), |e| {
+            cell(e, "Red").is_some_and(|cell| cell.live)
+        });
+        ui(|e| data(e).invoke_cell_launched(0, 1));
+        until("an empty cell stops its layer", |e| {
+            cell(e, "Red").is_some_and(|cell| !cell.live)
+        });
+    };
+    resize(2400.0);
+    ui(|e| select(e, "Red"));
+    let heads =
+        |e: &VjEditor| ElementHandle::find_by_accessible_label(e.window(), "Transport").count();
+    until("the inspector shows the clip", move |e| heads(e) > 0);
+    for fold in ["a fold", "an unfold"] {
+        click("Transport", 0);
+        plays(fold);
+    }
+    resize(900.0);
+    click("Tempo", 0);
+    for key in ["1", "3", "0"] {
+        press(&[], key);
+    }
+    press(&[], Key::Return);
+    until("the tempo is the typed one", |e| {
+        data(e).get_bpm() == "130.00"
+    });
+    // The window does this before each key it hears, which this test sends past it.
+    ui(|e| e.keep_keys());
+    plays("a typed tempo");
 }
 
 /// Stops the beat, so that what waits for it is still waiting when the test looks, or lets it go on.

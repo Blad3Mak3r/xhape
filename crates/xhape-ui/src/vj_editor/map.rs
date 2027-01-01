@@ -5,6 +5,7 @@
 use std::collections::HashMap;
 use std::rc::Rc;
 
+use i_slint_core::window::WindowInner;
 use slint::ComponentHandle;
 use slint::platform::Key;
 use slint::winit_030::winit::keyboard::PhysicalKey;
@@ -359,6 +360,19 @@ impl VjEditor {
     }
 
     // ---- Keys ----
+
+    /// Gives the keys back to the screen when no control has the focus, or Slint would drop them: a typed value leaves
+    /// it nowhere, and a control that goes away takes it along. The window calls it before each key.
+    pub fn keep_keys(&self) {
+        let held = WindowInner::from_pub(self.window.window())
+            .focus_item
+            .borrow()
+            .upgrade()
+            .is_some();
+        if !held && !self.window.get_dialog_open() {
+            self.window.invoke_focus_keys();
+        }
+    }
 
     /// A key went down. In map mode, while a control waits for a source, every key but Escape goes to the backend and
     /// is taken; outside it the keys go to the backend only when a mapping has a key as its source, and also run the
