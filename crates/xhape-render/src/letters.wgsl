@@ -14,7 +14,8 @@ struct Row {
     // The size of the glyph and of the canvas.
     @location(2) size_canvas: vec4f,
     @location(3) colour: vec4f,
-    @location(4) own: u32,
+    // How much steeper its edge is made; 0 for a glyph with its own colours.
+    @location(4) edge: f32,
 };
 
 struct Out {
@@ -22,7 +23,7 @@ struct Out {
     @location(0) at: vec2f,
     @location(1) @interpolate(flat) corner_size: vec4f,
     @location(2) @interpolate(flat) colour: vec4f,
-    @location(3) @interpolate(flat) own: u32,
+    @location(3) @interpolate(flat) edge: f32,
 };
 
 @vertex
@@ -36,7 +37,7 @@ fn vs(@builtin(vertex_index) i: u32, row: Row) -> Out {
     out.at = at;
     out.corner_size = vec4f(row.start_corner.zw, size);
     out.colour = row.colour;
-    out.own = row.own;
+    out.edge = row.edge;
     return out;
 }
 
@@ -45,7 +46,7 @@ fn texel(in: Out, at: vec2i) -> vec4f {
         return vec4f(0.0);
     }
     let place = vec2i(in.corner_size.xy) + at;
-    if in.own != 0u {
+    if in.edge == 0.0 {
         return textureLoad(coloured, place, 0);
     }
     return vec4f(textureLoad(ink, place, 0).r);
@@ -60,7 +61,11 @@ fn fs(in: Out) -> @location(0) vec4f {
     let above = mix(texel(in, p), texel(in, p + vec2i(1, 0)), part.x);
     let below = mix(texel(in, p + vec2i(0, 1)), texel(in, p + vec2i(1, 1)), part.x);
     let seen = mix(above, below, part.y);
-    return seen * select(vec4f(in.colour.rgb, 1.0), vec4f(1.0), in.own != 0u) * in.colour.a;
+    if in.edge == 0.0 {
+        return seen * in.colour.a;
+    }
+    let cover = saturate((seen.a - 0.5) * in.edge + 0.5);
+    return cover * vec4f(in.colour.rgb, 1.0) * in.colour.a;
 }
 
 @vertex

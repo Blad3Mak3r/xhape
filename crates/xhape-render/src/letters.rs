@@ -10,7 +10,7 @@ use crate::strokes::{TARGET, light};
 
 /// Where letters of several colours are mixed, premultiplied: fine enough to take the colour back out.
 const MIX: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
-/// A letter: four vectors and whether it has its own colours.
+/// A letter: four vectors and how steep its edge is.
 const ROW: u64 = 4 * 16 + 4;
 
 /// What a picture is drawn from, of this picture alone, so those drawn in one encoder do not overwrite each other's
@@ -66,7 +66,7 @@ impl Drawer {
             array_stride: ROW,
             step_mode: wgpu::VertexStepMode::Instance,
             attributes: &wgpu::vertex_attr_array![
-                0 => Float32x4, 1 => Float32x4, 2 => Float32x4, 3 => Float32x4, 4 => Uint32
+                0 => Float32x4, 1 => Float32x4, 2 => Float32x4, 3 => Float32x4, 4 => Float32
             ],
         })];
         let pipeline = |[vs, fs]: [&str; 2], (format, mask), blend| {
@@ -385,7 +385,8 @@ fn row_bytes(letters: &Lettering, places: &HashMap<u64, [u32; 2]>) -> Vec<u8> {
             [r, g, b, quad.opacity],
         ];
         bytes.extend(vectors.iter().flatten().flat_map(|v| v.to_ne_bytes()));
-        bytes.extend(u32::from(glyph.coloured).to_ne_bytes());
+        let edge = if glyph.coloured { 0.0 } else { quad.edge };
+        bytes.extend(edge.to_ne_bytes());
     }
     bytes
 }
