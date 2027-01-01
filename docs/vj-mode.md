@@ -571,8 +571,11 @@ The grid shows a **MAP MODE** strip with the state of the MIDI, OSC and DMX inpu
 1. Click a control. Its outline turns thick amber and reads **LEARN**.
 2. Move a MIDI control, press a pad, send an OSC message, **move a channel on a lighting console (Art-Net)** or **press
    a key**. The first one heard becomes the source (for DMX, the channel that moved most: see
-   [Remote control](remote-control.md#art-net)), and the outline turns solid. A key the app uses itself (the few in the [Keys](#keys) table) is refused with a message and the learn goes on; every other key, plain, with Shift or with Ctrl, is free. Learn again to replace it: the latest wins, and a source drives one target at a time.
-3. **Right-click** an outline to clear its mapping. **Esc** cancels a learn, and then leaves the mode (so does the Exit button). While the mode is on, a click on a control chooses it and does not use it.
+   [Remote control](remote-control.md#art-net)), and the outline turns solid. A key the app uses itself (the few in the [Keys](#keys) table) is refused with a message and the learn goes on; every other key, plain, with Shift or with Ctrl, is free. A
+   control can have one source of each kind at once: a key, a MIDI control, an OSC address and a DMX channel all drive
+   the same clip or fader. Learning again replaces only the source of the same kind, and a source drives one target at a
+   time. With several, the outline shows the first and how many more (`S +1`).
+3. **Right-click** an outline to clear all its mappings; to take away only one, use the trash button of the [Mappings tab](#the-mappings-tab). **Esc** cancels a learn, and then leaves the mode (so does the Exit button). While the mode is on, a click on a control chooses it and does not use it.
 
 What can be mapped:
 

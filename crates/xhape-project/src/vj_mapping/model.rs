@@ -195,6 +195,12 @@ impl Source {
         }
     }
 
+    /// Whether both are MIDI, OSC, DMX or keys: a target keeps one source of each kind, so a key
+    /// and a DMX channel can drive the same clip.
+    pub(crate) fn same_kind(&self, other: &Source) -> bool {
+        std::mem::discriminant(self) == std::mem::discriminant(other)
+    }
+
     pub(crate) fn validate(&self) -> Result<()> {
         match self {
             Self::Midi {

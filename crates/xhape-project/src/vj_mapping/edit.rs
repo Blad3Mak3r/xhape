@@ -57,11 +57,12 @@ pub(crate) fn add_mapping(vj: &mut Vj, source: Source, target: Target, id: Strin
             "there is nothing to map: {target:?}"
         )));
     }
-    // The options of a target that is learned again stay.
-    let kept = vj.mappings.iter().find(|m| m.target == target).cloned();
+    // Learning again replaces the source of the same kind, with its options; the others stay.
+    let replaced = |m: &Mapping| m.target == target && m.source.same_kind(&source);
+    let kept = vj.mappings.iter().find(|m| replaced(m)).cloned();
     let kept_none = kept.is_none();
     vj.mappings
-        .retain(|m| m.target != target && !m.source.matches(&source));
+        .retain(|m| !replaced(m) && !m.source.matches(&source));
     if vj.mappings.len() >= MAX_MAPPINGS {
         return Err(ProjectError::Invalid(format!(
             "a grid has at most {MAX_MAPPINGS} mappings"
