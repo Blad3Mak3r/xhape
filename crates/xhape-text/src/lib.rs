@@ -1,7 +1,8 @@
 //! Text as a picture: the fonts the system has (and one bundled, so a missing font never stops a
 //! text from drawing), a block of lines laid out and its glyphs rasterised on the CPU. A [`Lettering`]
-//! says where each goes, for a GPU to draw over a transparent background. Pure Rust: `fontdb` finds the fonts, `rustybuzz` (a HarfBuzz port) shapes
-//! each line (GPOS kerning, ligatures, marks) and `ab_glyph` draws the glyph ids it returns.
+//! says where each goes, for a GPU to draw over a transparent background. Pure Rust: `fontdb` finds the fonts, `harfrust` (HarfBuzz's
+//! own port) shapes each line (GPOS kerning, ligatures, marks), `skrifa` reads the outlines of the glyph ids it returns and
+//! `ab_glyph_rasterizer` fills them.
 //!
 //! A character the chosen face does not have is drawn with another face: a face of the system whose
 //! cmap has it (the same style first), else the bundled Inter. A line is cut into runs of one face
@@ -17,14 +18,14 @@ use std::hash::{Hash, Hasher};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, LazyLock, Mutex, OnceLock, PoisonError};
 
-use ab_glyph::{Font, FontRef, GlyphId, PxScale, ScaleFont, point};
 use fontdb::{Database, Family, Query, Stretch, Style, Weight};
-use rustybuzz::ttf_parser;
+use skrifa::{FontRef, GlyphId, MetadataProvider};
 
 mod fonts;
 mod layout;
 mod lettering;
 mod letters;
+mod outline;
 mod raster;
 
 pub use fonts::*;

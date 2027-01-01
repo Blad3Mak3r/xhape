@@ -5,13 +5,14 @@
 //! Shortcut: of the COLR v1 blend modes only the Porter-Duff ones are exact (the separable blends
 //! such as Multiply draw as source-over); upgrade when a font needs them.
 
-use ab_glyph_rasterizer::{Point, Rasterizer};
-use rustybuzz::ttf_parser::colr::{
-    ClipBox, ColorStop, CompositeMode, GradientExtend, Paint, Painter,
-};
-use rustybuzz::ttf_parser::{
-    Face, GlyphId, OutlineBuilder, RasterGlyphImage, RasterImageFormat, RgbaColor, Transform,
-};
+use skrifa::bitmap::{BitmapData, BitmapGlyph, Origin};
+use skrifa::color::{Brush, Color, ColorPainter, ColorStop, CompositeMode, Extend, Transform};
+use skrifa::metrics::BoundingBox;
+use skrifa::prelude::{LocationRef, Size};
+use skrifa::{GlyphId, MetadataProvider};
+
+use crate::Face;
+use crate::outline::Path;
 
 /// Most pixels of a side a bitmap glyph may have, so a hostile font cannot ask for gigabytes.
 const MAX_BITMAP: u32 = 2048;
@@ -29,15 +30,15 @@ pub(crate) struct Tile {
 }
 
 /// The colour picture of `glyph` at an em of `em` pixels, if the face has one.
-pub(crate) fn tile(face: &Face<'_>, glyph: GlyphId, em: f32) -> Option<Tile> {
+pub(crate) fn tile(face: &Face, glyph: GlyphId, em: f32) -> Option<Tile> {
     if em.is_nan() || em < 1.0 {
         return None;
     }
-    let ppem = em.round().clamp(1.0, f32::from(u16::MAX)) as u16;
-    if let Some(image) = face.glyph_raster_image(glyph, ppem)
-        && image.format == RasterImageFormat::PNG
+    let strikes = face.font.bitmap_strikes();
+    if let Some(picture) = strikes.glyph_for_size(Size::new(em.round()), glyph)
+        && let BitmapData::Png(png) = picture.data
     {
-        return bitmap(&image, em);
+        return bitmap(&picture, png, em, face.upem);
     }
     colr(face, glyph, em)
 }
@@ -45,8 +46,8 @@ pub(crate) fn tile(face: &Face<'_>, glyph: GlyphId, em: f32) -> Option<Tile> {
 // ---------------------------------------------------------------------------------------------
 // Bitmaps
 
-fn bitmap(image: &RasterGlyphImage<'_>, em: f32) -> Option<Tile> {
-    let mut decoder = png::Decoder::new(std::io::Cursor::new(image.data));
+fn bitmap(image: &BitmapGlyph<'_>, png: &[u8], em: f32, upem: f32) -> Option<Tile> {
+    let mut decoder = png::Decoder::new(std::io::Cursor::new(png));
     decoder.set_transformations(png::Transformations::EXPAND | png::Transformations::STRIP_16);
     let mut reader = decoder.read_info().ok()?;
     let info = reader.info();
@@ -80,7 +81,7 @@ fn bitmap(image: &RasterGlyphImage<'_>, em: f32) -> Option<Tile> {
         return None;
     }
     // The strike is drawn for `pixels_per_em`; the block wants `em`.
-    let k = em / f32::from(image.pixels_per_em.max(1));
+    let k = em / image.ppem_y.max(1.0);
     let side = MAX_BITMAP as usize;
     let dw = ((sw as f32 * k).round() as usize).clamp(1, side);
     let dh = ((sh as f32 * k).round() as usize).clamp(1, side);
@@ -103,10 +104,15 @@ fn bitmap(image: &RasterGlyphImage<'_>, em: f32) -> Option<Tile> {
             }
         }
     }
+    // How far the bottom of the picture is above the baseline.
+    let under = match image.placement_origin {
+        Origin::TopLeft => image.inner_bearing_y - sh as f32,
+        Origin::BottomLeft => image.inner_bearing_y,
+    };
+    let at = |units: f32, pixels: f32| (units * em / upem + pixels * k).round() as i32;
     Some(Tile {
-        x: (f32::from(image.x) * k).round() as i32,
-        // `y` is the bottom of the picture above the baseline.
-        y: -((f32::from(image.y) * k).round() as i32 + dh as i32),
+        x: at(image.bearing_x, image.inner_bearing_x),
+        y: -(at(image.bearing_y, under) + dh as i32),
         w: dw,
         h: dh,
         rgba,
@@ -167,47 +173,18 @@ impl Affine {
     }
 }
 
-#[derive(Clone, Copy)]
-enum Seg {
-    Move(f32, f32),
-    Line(f32, f32),
-    Quad(f32, f32, f32, f32),
-    Cubic(f32, f32, f32, f32, f32, f32),
-    Close,
-}
-
-#[derive(Default)]
-struct Path(Vec<Seg>);
-
-impl OutlineBuilder for Path {
-    fn move_to(&mut self, x: f32, y: f32) {
-        self.0.push(Seg::Move(x, y));
-    }
-    fn line_to(&mut self, x: f32, y: f32) {
-        self.0.push(Seg::Line(x, y));
-    }
-    fn quad_to(&mut self, x1: f32, y1: f32, x: f32, y: f32) {
-        self.0.push(Seg::Quad(x1, y1, x, y));
-    }
-    fn curve_to(&mut self, x1: f32, y1: f32, x2: f32, y2: f32, x: f32, y: f32) {
-        self.0.push(Seg::Cubic(x1, y1, x2, y2, x, y));
-    }
-    fn close(&mut self) {
-        self.0.push(Seg::Close);
-    }
-}
-
 type Pixel = [f32; 4];
 
 struct Paintbox<'f> {
-    face: &'f Face<'f>,
+    face: &'f Face,
+    /// The colours of the font's first palette.
+    palette: &'f [Color],
     w: usize,
     h: usize,
     /// Font units to canvas pixels.
     base: Affine,
     /// The transforms pushed by the glyph, in font units, each already joined with the ones below.
     transforms: Vec<Affine>,
-    outline: Path,
     /// Coverage masks of the clips pushed, each already cut by the one below.
     clips: Vec<Vec<f32>>,
     /// Premultiplied pixels of the layers, the last being drawn on.
@@ -221,47 +198,9 @@ impl Paintbox<'_> {
             .then_after(self.transforms.last().copied().unwrap_or(Affine::ID))
     }
 
-    fn mask_of(&self, path: &Path) -> Vec<f32> {
+    fn push_path(&mut self, path: &Path) {
         let m = self.device();
-        let at = |x: f32, y: f32| {
-            let (x, y) = m.apply(x, y);
-            Point { x, y }
-        };
-        let mut r = Rasterizer::new(self.w, self.h);
-        let (mut start, mut pen) = (at(0.0, 0.0), at(0.0, 0.0));
-        for seg in &path.0 {
-            match *seg {
-                Seg::Move(x, y) => {
-                    // An open contour fills as if it were closed.
-                    r.draw_line(pen, start);
-                    start = at(x, y);
-                    pen = start;
-                }
-                Seg::Line(x, y) => {
-                    let to = at(x, y);
-                    r.draw_line(pen, to);
-                    pen = to;
-                }
-                Seg::Quad(x1, y1, x, y) => {
-                    let to = at(x, y);
-                    r.draw_quad(pen, at(x1, y1), to);
-                    pen = to;
-                }
-                Seg::Cubic(x1, y1, x2, y2, x, y) => {
-                    let to = at(x, y);
-                    r.draw_cubic(pen, at(x1, y1), at(x2, y2), to);
-                    pen = to;
-                }
-                Seg::Close => {
-                    r.draw_line(pen, start);
-                    pen = start;
-                }
-            }
-        }
-        r.draw_line(pen, start);
-        let mut mask = vec![0.0; self.w * self.h];
-        r.for_each_pixel(|i, c| mask[i] = c.clamp(0.0, 1.0));
-        mask
+        self.push_mask(path.mask((self.w, self.h), |x, y| m.apply(x, y)));
     }
 
     fn push_mask(&mut self, mut mask: Vec<f32>) {
@@ -271,114 +210,118 @@ impl Paintbox<'_> {
         self.clips.push(mask);
     }
 
-    /// The colour of `paint` at the pixel `(px, py)`, straight (not premultiplied).
-    fn colour_at(paint: &Paint<'_>, inverse: Affine, px: f32, py: f32) -> Pixel {
-        let (x, y) = inverse.apply(px + 0.5, py + 0.5);
-        let (stops, extend, t) = match paint {
-            Paint::Solid(c) => return rgba(*c),
-            Paint::LinearGradient(g) => {
-                let (dx, dy) = (g.x1 - g.x0, g.y1 - g.y0);
-                // The isolines run along p0 p2; the gradient line is p0 p1 skewed to meet them.
-                let (nx, ny) = (-(g.y2 - g.y0), g.x2 - g.x0);
-                let den = dx * nx + dy * ny;
-                let t = (den.abs() > 1e-9).then_some(((x - g.x0) * nx + (y - g.y0) * ny) / den);
-                (stops_of(g.stops(0, &[])), g.extend, t)
+    /// A colour of the palette, straight (not premultiplied). The text's own (0xFFFF) is not known here: it draws black.
+    fn colour(&self, index: u16, alpha: f32) -> Pixel {
+        let own = self.palette.get(usize::from(index));
+        let [r, g, b, a] = own
+            .map_or([0, 0, 0, 255], |c| [c.red, c.green, c.blue, c.alpha])
+            .map(|v| f32::from(v) / 255.0);
+        [r, g, b, a * alpha]
+    }
+
+    fn stops(&self, stops: &[ColorStop]) -> Vec<(f32, Pixel)> {
+        stops
+            .iter()
+            .map(|s| (s.offset, self.colour(s.palette_index, s.alpha)))
+            .collect()
+    }
+
+    /// The colour of a brush at any point of the glyph, straight.
+    fn ink(&self, brush: &Brush<'_>) -> Box<dyn Fn(f32, f32) -> Pixel> {
+        let (stops, extend) = match brush {
+            Brush::Solid {
+                palette_index,
+                alpha,
+            } => {
+                let colour = self.colour(*palette_index, *alpha);
+                return Box::new(move |_, _| colour);
             }
-            Paint::RadialGradient(g) => {
-                let (cx, cy, dr) = (g.x1 - g.x0, g.y1 - g.y0, g.r1 - g.r0);
-                let (ox, oy) = (x - g.x0, y - g.y0);
-                let a = cx * cx + cy * cy - dr * dr;
-                let b = ox * cx + oy * cy + g.r0 * dr;
-                let c = ox * ox + oy * oy - g.r0 * g.r0;
-                let valid = |s: f32| g.r0 + s * dr >= 0.0;
-                let t = if a.abs() < 1e-9 {
-                    (b.abs() > 1e-9)
-                        .then_some(c / (2.0 * b))
-                        .filter(|s| valid(*s))
-                } else if b * b - a * c >= 0.0 {
-                    let root = (b * b - a * c).sqrt();
-                    let (s1, s2) = ((b + root) / a, (b - root) / a);
-                    [s1.max(s2), s1.min(s2)].into_iter().find(|s| valid(*s))
-                } else {
-                    None
-                };
-                (stops_of(g.stops(0, &[])), g.extend, t)
+            Brush::LinearGradient {
+                color_stops,
+                extend,
+                ..
             }
-            Paint::SweepGradient(g) => {
-                // Angles are stored in half turns; the glyph's y points up, so they run
-                // counter-clockwise.
-                let angle = (y - g.center_y)
-                    .atan2(x - g.center_x)
-                    .to_degrees()
-                    .rem_euclid(360.0);
-                let (start, end) = (g.start_angle * 180.0, g.end_angle * 180.0);
-                let t = ((end - start).abs() > 1e-6)
-                    .then(|| (angle - start.rem_euclid(360.0)) / (end - start));
-                (stops_of(g.stops(0, &[])), g.extend, t)
+            | Brush::RadialGradient {
+                color_stops,
+                extend,
+                ..
             }
+            | Brush::SweepGradient {
+                color_stops,
+                extend,
+                ..
+            } => (self.stops(color_stops), *extend),
         };
-        match t {
+        let along: Box<dyn Fn(f32, f32) -> Option<f32>> = match *brush {
+            Brush::Solid { .. } => return Box::new(|_, _| [0.0; 4]),
+            Brush::LinearGradient { p0, p1, .. } => {
+                let (dx, dy) = (p1.x - p0.x, p1.y - p0.y);
+                let long = dx * dx + dy * dy;
+                Box::new(move |x, y| {
+                    (long > 1e-9).then(|| ((x - p0.x) * dx + (y - p0.y) * dy) / long)
+                })
+            }
+            Brush::RadialGradient { c0, r0, c1, r1, .. } => {
+                let (cx, cy, dr) = (c1.x - c0.x, c1.y - c0.y, r1 - r0);
+                Box::new(move |x, y| {
+                    let (ox, oy) = (x - c0.x, y - c0.y);
+                    let a = cx * cx + cy * cy - dr * dr;
+                    let b = ox * cx + oy * cy + r0 * dr;
+                    let c = ox * ox + oy * oy - r0 * r0;
+                    let valid = |s: f32| r0 + s * dr >= 0.0;
+                    if a.abs() < 1e-9 {
+                        (b.abs() > 1e-9)
+                            .then_some(c / (2.0 * b))
+                            .filter(|s| valid(*s))
+                    } else if b * b - a * c >= 0.0 {
+                        let root = (b * b - a * c).sqrt();
+                        let (s1, s2) = ((b + root) / a, (b - root) / a);
+                        [s1.max(s2), s1.min(s2)].into_iter().find(|s| valid(*s))
+                    } else {
+                        None
+                    }
+                })
+            }
+            Brush::SweepGradient {
+                c0,
+                start_angle,
+                end_angle,
+                ..
+            } => Box::new(move |x, y| {
+                // Clockwise, and the glyph's y points up.
+                let angle = (c0.y - y).atan2(x - c0.x).to_degrees().rem_euclid(360.0);
+                let long = end_angle - start_angle;
+                // With no sweep at all it is a hard edge.
+                Some(if long.abs() > 1e-6 {
+                    (angle - start_angle) / long
+                } else if angle < start_angle {
+                    -1.0
+                } else {
+                    2.0
+                })
+            }),
+        };
+        Box::new(move |x, y| match along(x, y) {
             Some(t) if !stops.is_empty() => gradient(&stops, extend, t),
             _ => [0.0; 4],
-        }
+        })
     }
-
-    fn paint_pixels(&mut self, paint: &Paint<'_>) {
-        let Some(inverse) = self.device().inverse() else {
-            return;
-        };
-        // A v0 layer is the stored outline; a v1 paint fills the clip it sits in.
-        let stored;
-        let mask: &[f32] = match self.clips.last() {
-            Some(clip) => clip,
-            None => {
-                stored = self.mask_of(&self.outline);
-                &stored
-            }
-        };
-        let Some(layer) = self.layers.last_mut() else {
-            return;
-        };
-        for (i, &cover) in mask.iter().enumerate() {
-            if cover > 0.0 {
-                let c = Self::colour_at(paint, inverse, (i % self.w) as f32, (i / self.w) as f32);
-                let a = c[3] * cover;
-                let src = [c[0] * a, c[1] * a, c[2] * a, a];
-                layer[i] = composite(src, layer[i], CompositeMode::SourceOver);
-            }
-        }
-    }
-}
-
-fn rgba(c: RgbaColor) -> Pixel {
-    [
-        f32::from(c.red) / 255.0,
-        f32::from(c.green) / 255.0,
-        f32::from(c.blue) / 255.0,
-        f32::from(c.alpha) / 255.0,
-    ]
-}
-
-fn stops_of(stops: impl Iterator<Item = ColorStop>) -> Vec<(f32, Pixel)> {
-    let mut v: Vec<_> = stops.map(|s| (s.stop_offset, rgba(s.color))).collect();
-    v.sort_by(|a, b| a.0.total_cmp(&b.0));
-    v
 }
 
 /// The colour of a sorted, non-empty colour line at `t`.
-fn gradient(stops: &[(f32, Pixel)], extend: GradientExtend, t: f32) -> Pixel {
+fn gradient(stops: &[(f32, Pixel)], extend: Extend, t: f32) -> Pixel {
     let (first, last) = (stops[0].0, stops[stops.len() - 1].0);
     let span = last - first;
     let t = if span <= 1e-9 {
         t
     } else {
         match extend {
-            GradientExtend::Pad => t,
-            GradientExtend::Repeat => first + (t - first).rem_euclid(span),
-            GradientExtend::Reflect => {
+            Extend::Repeat => first + (t - first).rem_euclid(span),
+            Extend::Reflect => {
                 let m = (t - first).rem_euclid(2.0 * span);
                 first + if m > span { 2.0 * span - m } else { m }
             }
+            _ => t,
         }
     };
     if t <= first {
@@ -400,15 +343,15 @@ fn composite(src: Pixel, dst: Pixel, mode: CompositeMode) -> Pixel {
     let (sa, da) = (src[3], dst[3]);
     let (fs, fd) = match mode {
         Clear => (0.0, 0.0),
-        Source => (1.0, 0.0),
-        Destination => (0.0, 1.0),
-        DestinationOver => (1.0 - da, 1.0),
-        SourceIn => (da, 0.0),
-        DestinationIn => (0.0, sa),
-        SourceOut => (1.0 - da, 0.0),
-        DestinationOut => (0.0, 1.0 - sa),
-        SourceAtop => (da, 1.0 - sa),
-        DestinationAtop => (1.0 - da, sa),
+        Src => (1.0, 0.0),
+        Dest => (0.0, 1.0),
+        DestOver => (1.0 - da, 1.0),
+        SrcIn => (da, 0.0),
+        DestIn => (0.0, sa),
+        SrcOut => (1.0 - da, 0.0),
+        DestOut => (0.0, 1.0 - sa),
+        SrcAtop => (da, 1.0 - sa),
+        DestAtop => (1.0 - da, sa),
         Xor => (1.0 - da, 1.0 - sa),
         Plus => (1.0, 1.0),
         _ => (1.0, 1.0 - sa),
@@ -416,31 +359,33 @@ fn composite(src: Pixel, dst: Pixel, mode: CompositeMode) -> Pixel {
     std::array::from_fn(|i| (src[i] * fs + dst[i] * fd).min(1.0))
 }
 
-impl<'a> Painter<'a> for Paintbox<'a> {
-    fn outline_glyph(&mut self, glyph_id: GlyphId) {
-        self.outline = Path::default();
-        self.face.outline_glyph(glyph_id, &mut self.outline);
+impl ColorPainter for Paintbox<'_> {
+    fn push_clip_glyph(&mut self, glyph: GlyphId) {
+        self.push_path(&Path::of(&self.face.outlines, glyph));
     }
 
-    fn paint(&mut self, paint: Paint<'a>) {
-        self.paint_pixels(&paint);
+    fn push_clip_box(&mut self, b: BoundingBox) {
+        self.push_path(&Path::rect([b.x_min, b.y_min, b.x_max, b.y_max]));
     }
 
-    fn push_clip(&mut self) {
-        let mask = self.mask_of(&self.outline);
-        self.push_mask(mask);
-    }
-
-    fn push_clip_box(&mut self, b: ClipBox) {
-        let path = Path(vec![
-            Seg::Move(b.x_min, b.y_min),
-            Seg::Line(b.x_max, b.y_min),
-            Seg::Line(b.x_max, b.y_max),
-            Seg::Line(b.x_min, b.y_max),
-            Seg::Close,
-        ]);
-        let mask = self.mask_of(&path);
-        self.push_mask(mask);
+    fn fill(&mut self, brush: Brush<'_>) {
+        let Some(inverse) = self.device().inverse() else {
+            return;
+        };
+        let ink = self.ink(&brush);
+        let (Some(mask), Some(layer)) = (self.clips.last(), self.layers.last_mut()) else {
+            return;
+        };
+        for (i, &cover) in mask.iter().enumerate() {
+            if cover > 0.0 {
+                let (px, py) = ((i % self.w) as f32 + 0.5, (i / self.w) as f32 + 0.5);
+                let (x, y) = inverse.apply(px, py);
+                let c = ink(x, y);
+                let a = c[3] * cover;
+                let src = [c[0] * a, c[1] * a, c[2] * a, a];
+                layer[i] = composite(src, layer[i], CompositeMode::SrcOver);
+            }
+        }
     }
 
     fn pop_clip(&mut self) {
@@ -469,7 +414,7 @@ impl<'a> Painter<'a> for Paintbox<'a> {
     fn push_transform(&mut self, t: Transform) {
         let outer = self.transforms.last().copied().unwrap_or(Affine::ID);
         self.transforms
-            .push(outer.then_after(Affine([t.a, t.b, t.c, t.d, t.e, t.f])));
+            .push(outer.then_after(Affine([t.xx, t.yx, t.xy, t.yy, t.dx, t.dy])));
     }
 
     fn pop_transform(&mut self) {
@@ -477,34 +422,32 @@ impl<'a> Painter<'a> for Paintbox<'a> {
     }
 }
 
-fn colr(face: &Face<'_>, glyph: GlyphId, em: f32) -> Option<Tile> {
-    if !face.is_color_glyph(glyph) {
-        return None;
-    }
-    let s = em / f32::from(face.units_per_em().max(1));
+fn colr(face: &Face, glyph: GlyphId, em: f32) -> Option<Tile> {
+    let picture = face.font.color_glyphs().get(glyph)?;
+    let palettes = face.font.color_palettes();
+    let palette = palettes.get(0);
+    let s = em / face.upem;
     let margin = (em * MARGIN).ceil();
-    let advance = face
-        .glyph_hor_advance(glyph)
-        .map_or(em, |a| f32::from(a) * s);
-    let ascent = (f32::from(face.ascender()) * s).max(em * 0.8);
-    let descent = (f32::from(face.descender()) * s).min(-em * 0.2);
+    let advance = face.advances.advance_width(glyph).map_or(em, |a| a * s);
+    let ascent = (face.metrics.ascent * s).max(em * 0.8);
+    let descent = (face.metrics.descent * s).min(-em * 0.2);
     let (left, top) = (-margin, (ascent + margin).ceil());
     let side = MAX_BITMAP as usize;
     let w = ((advance + 2.0 * margin).ceil() as usize).clamp(1, side);
     let h = ((top - descent + margin).ceil() as usize).clamp(1, side);
     let mut painter = Paintbox {
         face,
+        palette: palette.as_ref().map_or(&[], |palette| palette.colors()),
         w,
         h,
         base: Affine([s, 0.0, 0.0, -s, -left, top]),
         transforms: Vec::new(),
-        outline: Path::default(),
         clips: Vec::new(),
         layers: vec![vec![[0.0; 4]; w * h]],
         modes: Vec::new(),
     };
-    // The text colour is not known here; a layer that asks for it draws black.
-    face.paint_color_glyph(glyph, 0, RgbaColor::new(0, 0, 0, 255), &mut painter)?;
+    // Of a broken glyph, what could be painted.
+    let _ = picture.paint(LocationRef::default(), &mut painter);
     let rgba = painter
         .layers
         .first()?
@@ -527,9 +470,9 @@ mod tests {
     #[test]
     fn a_gradient_should_pad_repeat_and_reflect_outside_its_stops() {
         let stops = [(0.0, [0.0, 0.0, 0.0, 1.0]), (1.0, [1.0, 1.0, 1.0, 1.0])];
-        assert_eq!(gradient(&stops, GradientExtend::Pad, 2.0)[0], 1.0);
-        assert_eq!(gradient(&stops, GradientExtend::Repeat, 1.25)[0], 0.25);
-        assert_eq!(gradient(&stops, GradientExtend::Reflect, 1.25)[0], 0.75);
+        assert_eq!(gradient(&stops, Extend::Pad, 2.0)[0], 1.0);
+        assert_eq!(gradient(&stops, Extend::Repeat, 1.25)[0], 0.25);
+        assert_eq!(gradient(&stops, Extend::Reflect, 1.25)[0], 0.75);
     }
 
     #[test]
@@ -537,7 +480,7 @@ mod tests {
         let out = composite(
             [0.5, 0.0, 0.0, 0.5],
             [0.0, 0.0, 1.0, 1.0],
-            CompositeMode::SourceOver,
+            CompositeMode::SrcOver,
         );
         assert_eq!(out, [0.5, 0.0, 0.5, 1.0]);
     }
@@ -548,6 +491,49 @@ mod tests {
         let (x, y) = t.apply(1.0, 2.0);
         let (bx, by) = t.inverse().map_or((0.0, 0.0), |i| i.apply(x, y));
         assert!((bx - 1.0).abs() < 1e-5 && (by - 2.0).abs() < 1e-5);
+    }
+
+    #[test]
+    fn a_sweep_should_go_clockwise_from_the_right_and_be_a_hard_edge_when_it_has_no_angle() {
+        let face = crate::bundled(400);
+        let colour = |red| Color {
+            blue: 0,
+            green: 0,
+            red,
+            alpha: 255,
+        };
+        let painter = Paintbox {
+            face: &face,
+            palette: &[colour(0), colour(255)],
+            w: 1,
+            h: 1,
+            base: Affine::ID,
+            transforms: Vec::new(),
+            clips: Vec::new(),
+            layers: Vec::new(),
+            modes: Vec::new(),
+        };
+        let stop = |offset, palette_index| ColorStop {
+            offset,
+            palette_index,
+            alpha: 1.0,
+        };
+        let red = |start_angle, end_angle, x, y| {
+            painter.ink(&Brush::SweepGradient {
+                c0: skrifa::raw::types::Point::new(0.0, 0.0),
+                start_angle,
+                end_angle,
+                color_stops: &[stop(0.0, 0), stop(1.0, 1)],
+                extend: Extend::Pad,
+            })(x, y)[0]
+        };
+        // Down is a quarter of the way, and up three: the glyph's y points up.
+        assert!((red(0.0, 360.0, 0.0, -1.0) - 0.25).abs() < 1e-4);
+        assert!((red(0.0, 360.0, 0.0, 1.0) - 0.75).abs() < 1e-4);
+        assert_eq!(
+            [red(180.0, 180.0, 0.0, -1.0), red(180.0, 180.0, 0.0, 1.0)],
+            [0.0, 1.0]
+        );
     }
 
     /// An opaque 2x2 PNG (red, green / blue, white) drawn at twice its strike's em is 4x4.
@@ -564,16 +550,20 @@ mod tests {
             ];
             w.write_image_data(&pixels).unwrap();
         }
-        let image = RasterGlyphImage {
-            x: 1,
-            y: -1,
+        let image = BitmapGlyph {
+            data: BitmapData::Png(&data),
+            bearing_x: 0.0,
+            bearing_y: 0.0,
+            inner_bearing_x: 1.0,
+            inner_bearing_y: -1.0,
+            ppem_x: 2.0,
+            ppem_y: 2.0,
+            advance: None,
             width: 2,
             height: 2,
-            pixels_per_em: 2,
-            format: RasterImageFormat::PNG,
-            data: &data,
+            placement_origin: Origin::BottomLeft,
         };
-        let tile = bitmap(&image, 4.0).unwrap();
+        let tile = bitmap(&image, &data, 4.0, 1000.0).unwrap();
         // Bottom edge 2px below the baseline, 4px tall: the top is 2px above it.
         assert_eq!((tile.w, tile.h, tile.x, tile.y), (4, 4, 2, -2));
         assert_eq!(&tile.rgba[..4], &[255, 0, 0, 255]);

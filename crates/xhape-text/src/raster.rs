@@ -57,9 +57,7 @@ pub(super) fn draw_lines(face: &Arc<Face>, block: &Block<'_>) -> Cover {
         let baseline = PAD as f32 + ascent + pitch * n as f32;
         for placed in &line.glyphs {
             let (ox, oy) = (PAD as f32 + indent + placed.x, baseline - placed.up);
-            if let Some(tile) =
-                colour::tile(&placed.face.shaper, ttf_parser::GlyphId(placed.id.0), em)
-            {
+            if let Some(tile) = colour::tile(&placed.face, placed.id, em) {
                 if colour.is_empty() {
                     colour = vec![0u8; width * height * 4];
                 }
@@ -72,22 +70,17 @@ pub(super) fn draw_lines(face: &Arc<Face>, block: &Block<'_>) -> Cover {
                 );
                 continue;
             }
-            let glyph = placed.id.with_scale_and_position(
-                placed.face.scale(em),
-                point(PAD as f32 + indent + placed.x, baseline - placed.up),
-            );
-            let Some(outline) = placed.face.glyphs.outline_glyph(glyph) else {
+            let Some(ink) = outline::ink(&placed.face, placed.id, em, [ox, oy]) else {
                 continue;
             };
-            let bounds = outline.px_bounds();
-            let (left, top) = (bounds.min.x as i64, bounds.min.y as i64);
-            outline.draw(|x, y, c| {
-                let (x, y) = (left + i64::from(x), top + i64::from(y));
-                if (0..width as i64).contains(&x) && (0..height as i64).contains(&y) {
+            for (n, &cover) in ink.bytes.iter().enumerate() {
+                let x = ink.left + (n % ink.width) as i64;
+                let y = ink.top + (n / ink.width) as i64;
+                if cover > 0 && (0..width as i64).contains(&x) && (0..height as i64).contains(&y) {
                     let at = y as usize * width + x as usize;
-                    bytes[at] = bytes[at].saturating_add((c * 255.0).round() as u8);
+                    bytes[at] = bytes[at].saturating_add(cover);
                 }
-            });
+            }
         }
     }
     Cover {

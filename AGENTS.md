@@ -68,7 +68,7 @@ lane write it. See [docs/diagnostics.md](docs/diagnostics.md).
 | `xhape-engine` | Transport, LTC/MTC, mixer, cues, outputs, device lookup, cue firing (MIDI/OSC). |
 | `xhape-video` | Video files through FFmpeg: probing, frame-exact decoding on a thread, timecode-to-frame mapping. |
 | `xhape-render` | The GPU (wgpu) drawing of video frames on the output window. |
-| `xhape-text` | Fonts (`fontdb`, a bundled fallback) and the CPU rasterising of text blocks (`ab_glyph`), for the Text Block generator. |
+| `xhape-text` | Fonts (`fontdb`, a bundled fallback) and the CPU rasterising of text blocks (`skrifa`, `harfrust`), for the Text Block generator. |
 | `xhape-link` | The Ableton Link session of the VJ beat clock (`rusty_link`, built with CMake and libclang), and the pure mapping of its tempo and phase. |
 | `xhape-capture` | Live video inputs (cameras, capture cards) through FFmpeg's libavdevice: listing devices and a thread that keeps the newest picture, for the Live input generator. |
 | `xhape-camera` | The cameras of the web remote: the WebRTC sessions (`str0m`) with the browsers and their newest picture, for the Live input generator. |

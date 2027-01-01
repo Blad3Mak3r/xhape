@@ -1,5 +1,12 @@
 use super::*;
 
+use skrifa::charmap::Charmap;
+use skrifa::metrics::{GlyphMetrics, Metrics};
+use skrifa::outline::OutlineGlyphCollection;
+use skrifa::prelude::{LocationRef, Size};
+
+use crate::outline::Path;
+
 /// The names a weight goes by, in the order of CSS weights from 100.
 pub(super) const WEIGHTS: [&str; 9] = [
     "Thin",
@@ -49,8 +56,13 @@ pub(super) fn parse_style(name: &str) -> (u16, Style) {
 
 /// One face of a font file, opened for shaping and for drawing from the same bytes.
 pub struct Face {
-    pub(super) shaper: rustybuzz::Face<'static>,
-    pub(super) glyphs: FontRef<'static>,
+    pub(super) shaper: harfrust::Font,
+    pub(super) font: FontRef<'static>,
+    charmap: Charmap<'static>,
+    pub(super) outlines: OutlineGlyphCollection<'static>,
+    /// In font units, as all it holds.
+    pub(super) advances: GlyphMetrics<'static>,
+    pub(super) metrics: Metrics,
     /// Font units in an em.
     pub(super) upem: f32,
     /// Tells two faces apart, for the cache of drawn blocks.
@@ -68,26 +80,28 @@ impl Face {
     /// and kept (see [`Fonts`]), so they are never freed anyway.
     fn open(data: &'static [u8], index: u32) -> Option<Arc<Self>> {
         static KEYS: AtomicU64 = AtomicU64::new(0);
-        let shaper = rustybuzz::Face::from_slice(data, index)?;
-        let glyphs = FontRef::try_from_slice_and_index(data, index).ok()?;
+        let font = FontRef::from_index(data, index).ok()?;
+        let (size, place) = (Size::unscaled(), LocationRef::default());
+        let metrics = font.metrics(size, place);
         Some(Arc::new(Self {
-            upem: shaper.units_per_em().max(1) as f32,
-            shaper,
-            glyphs,
+            upem: f32::from(metrics.units_per_em.max(1)),
+            shaper: harfrust::Font::new(data, index)?,
+            charmap: font.charmap(),
+            outlines: font.outline_glyphs(),
+            advances: font.glyph_metrics(size, place),
+            metrics,
+            font,
             key: KEYS.fetch_add(1, Ordering::Relaxed),
         }))
     }
 
-    /// Whether the face has a glyph for `ch`.
-    pub(super) fn has(&self, ch: char) -> bool {
-        self.glyphs.glyph_id(ch).0 != 0
+    pub(super) fn glyph(&self, ch: char) -> GlyphId {
+        self.charmap.map(ch).unwrap_or(GlyphId::NOTDEF)
     }
 
-    /// The scale that draws an em of `em` pixels, the same em the shaper's advances are scaled by
-    /// (`em / upem`). A `PxScale` is the font's height, not its em. Not `pt_to_px_scale`: it also
-    /// multiplies by 96/72, which drew the glyphs a third wider than their advances.
-    pub(super) fn scale(&self, em: f32) -> PxScale {
-        PxScale::from(em * self.glyphs.height_unscaled() / self.upem)
+    /// Whether the face has a glyph for `ch`.
+    pub(super) fn has(&self, ch: char) -> bool {
+        self.glyph(ch) != GlyphId::NOTDEF
     }
 }
 
@@ -168,14 +182,16 @@ impl Fonts {
         let covers = |face: &fontdb::FaceInfo, pass: u8| {
             self.db
                 .with_face_data(face.id, |data, index| {
-                    let face = ttf_parser::Face::parse(data, index).ok()?;
-                    let glyph = face.glyph_index(ch)?;
+                    let face = FontRef::from_index(data, index).ok()?;
+                    let glyph = face.charmap().map(ch).filter(|id| *id != GlyphId::NOTDEF)?;
                     match pass {
                         0 => {
-                            face.glyph_raster_image(glyph, 128).is_some()
-                                || face.is_color_glyph(glyph)
+                            face.bitmap_strikes()
+                                .glyph_for_size(Size::new(128.0), glyph)
+                                .is_some()
+                                || face.color_glyphs().get(glyph).is_some()
                         }
-                        1 => face.glyph_bounding_box(glyph).is_some(),
+                        1 => !Path::of(&face.outline_glyphs(), glyph).is_empty(),
                         _ => true,
                     }
                     .then_some(())

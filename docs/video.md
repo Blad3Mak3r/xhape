@@ -478,9 +478,9 @@ only then. Between a strobe's flashes the layer shows nothing. The screens and t
 picture.
 
 The **Text Block** generator (Resolume's) draws lines of text over a clear background, so what is below shows through. The
-`xhape-text` crate does it in pure Rust: `fontdb` finds the system's fonts, `rustybuzz` (a HarfBuzz port) shapes each line
-(GPOS and `kern` kerning, ligatures, marks; ligatures are off while `tracking` is not 0) and `ab_glyph` draws the outlines of the
-glyph ids it returns, from the same font bytes. What it answers is a `Lettering`: the pictures of its glyphs and where each
+`xhape-text` crate does it in pure Rust: `fontdb` finds the system's fonts, `harfrust` (HarfBuzz's own port) shapes each line
+(GPOS and `kern` kerning, ligatures, marks; ligatures are off while `tracking` is not 0) and `skrifa` reads the outlines of the
+glyph ids it returns, which `ab_glyph_rasterizer` fills. What it answers is a `Lettering`: the pictures of its glyphs and where each
 goes, turned, scaled and coloured, which the GPU draws (`xhape-render/src/letters.rs`) from a sheet of them it keeps, and
 `Lettering::rgba` on the CPU for what has no GPU. A glyph of up to 128 pixels is drawn at its size, and a small still block
 is one picture of its own; a larger one is drawn at the next of four sizes an octave and scaled, so text that grows is not

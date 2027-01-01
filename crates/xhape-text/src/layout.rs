@@ -68,11 +68,11 @@ pub(super) fn layout_line(
     tracking: f32,
     fixed_digits: bool,
 ) -> Line {
-    use rustybuzz::{Feature, UnicodeBuffer, ttf_parser::Tag};
+    use harfrust::{Buffer, Feature, ShapeOptions, ShaperFont, Tag};
     let mut glyphs = Vec::with_capacity(line.len());
     let mut pen = 0.0;
     // Space between glyphs would show a ligature as one stuck glyph: ligatures are off then.
-    let off = |tag: &[u8; 4]| Feature::new(Tag::from_bytes(tag), 0, ..);
+    let off = |tag: &[u8; 4]| Feature::new(Tag::new(tag), 0, ..);
     let mut features = Vec::new();
     if tracking != 0.0 {
         features.extend([off(b"liga"), off(b"clig")]);
@@ -83,20 +83,29 @@ pub(super) fn layout_line(
     let mut start = 0;
     for (face, run) in split_runs(line, |ch| face_for(chosen, want, ch)) {
         let k = em / face.upem;
-        let mut buffer = UnicodeBuffer::new();
+        let mut buffer = Buffer::new();
         buffer.push_str(run);
         buffer.guess_segment_properties();
-        let shaped = rustybuzz::shape(&face.shaper, &features, buffer);
-        let scaled = face.glyphs.as_scaled(face.scale(em));
-        let advance = |digit: char| scaled.h_advance(scaled.glyph_id(digit));
+        let options = ShapeOptions::new().features(&features);
+        // A font too broken to shape draws nothing.
+        if harfrust::shape(&ShaperFont::new(&face.shaper), &mut buffer, options).is_err() {
+            start += run.len();
+            continue;
+        }
+        let advance = |digit| {
+            face.advances
+                .advance_width(face.glyph(digit))
+                .unwrap_or(0.0)
+                * k
+        };
         let widest = ('0'..='9').map(advance).fold(0.0, f32::max);
-        for (info, pos) in shaped.glyph_infos().iter().zip(shaped.glyph_positions()) {
+        for (info, pos) in buffer.glyph_infos().iter().zip(buffer.glyph_positions()) {
             let own = pos.x_advance as f32 * k;
             let digit = run.as_bytes()[info.cluster as usize].is_ascii_digit();
             let room = if fixed_digits && digit { widest } else { own };
             glyphs.push(Placed {
                 face: face.clone(),
-                id: GlyphId(info.glyph_id as u16),
+                id: GlyphId::new(info.glyph_id),
                 x: pen + (room - own) / 2.0 + pos.x_offset as f32 * k,
                 up: pos.y_offset as f32 * k,
                 at: start + info.cluster as usize,
@@ -125,19 +134,21 @@ pub(super) struct Laid {
 pub(super) fn lay_lines(face: &Arc<Face>, block: &Block<'_>) -> Laid {
     let em = block.size.max(1.0);
     let want = parse_style(block.style);
-    let scaled = face.glyphs.as_scaled(face.scale(em));
+    let k = em / face.upem;
+    let ascent = face.metrics.ascent * k;
+    let tall = ascent - face.metrics.descent * k;
     let tracking = block.tracking * em;
     let lines: Vec<Line> = block
         .text
         .split('\n')
         .map(|line| layout_line(face, want, em, line, tracking, block.fixed_digits))
         .collect();
-    let pitch = (scaled.height() + scaled.line_gap() + block.leading * em).max(1.0);
+    let pitch = (tall + face.metrics.leading * k + block.leading * em).max(1.0);
     Laid {
         widest: lines.iter().map(|l| l.width).fold(0.0, f32::max),
         pitch,
-        ascent: scaled.ascent(),
-        height: pitch * (lines.len() - 1) as f32 + scaled.height(),
+        ascent,
+        height: pitch * (lines.len() - 1) as f32 + tall,
         lines,
     }
 }
