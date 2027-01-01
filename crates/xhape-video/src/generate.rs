@@ -5,7 +5,7 @@
 use std::collections::hash_map::DefaultHasher;
 use std::f32::consts::PI;
 use std::hash::{Hash, Hasher};
-use std::sync::LazyLock;
+use std::sync::{Arc, LazyLock};
 use std::time::Duration;
 
 use xhape_project::generator::{
@@ -14,7 +14,7 @@ use xhape_project::generator::{
 };
 use xhape_project::mapping::{OutlineInput, Point, Rect};
 
-use crate::trace::{Trace, trace};
+use crate::trace::Trace;
 use xhape_project::vj_modulation::Sound;
 
 use crate::decode::Frame;
@@ -510,8 +510,8 @@ fn chaser(colour: &str, lit: &[(&OutlineInput, u8)], index: u64, moment: Moment<
         let (rect, turn) = (slice.input, slice.rotation);
         if !slice.shape.is_empty() {
             let edge = Turned::new(&rect, turn, (width, height)).path(&slice.shape);
-            if let Some(trace) = trace(&edge, 0.0, 1.0, (width, height)) {
-                lay(&mut alpha, width, &trace, |_, d, _| {
+            if let Some(trace) = Trace::new(&edge, 0.0, 1.0, (width, height)) {
+                lay(&mut alpha, width, &trace, Some(level), |_, d, _| {
                     (0.5 - d).clamp(0.0, 1.0) * f32::from(level) / 255.0
                 });
             }
@@ -555,9 +555,19 @@ fn chaser(colour: &str, lit: &[(&OutlineInput, u8)], index: u64, moment: Moment<
         index,
         width,
         height,
-        rgba: alpha.iter().flat_map(|&a| [r, g, b, a]).collect(),
+        rgba: coloured(&alpha, [r, g, b]),
         alpha: true,
     }
+}
+
+/// The picture of a colour as opaque as `alpha` says.
+fn coloured(alpha: &[u8], [r, g, b]: [u8; 3]) -> Arc<[u8]> {
+    let mut rgba: Arc<[u8]> = std::iter::repeat_n(0, alpha.len() * 4).collect();
+    let pixels = Arc::get_mut(&mut rgba).expect("nothing else has it yet");
+    for (pixel, &a) in pixels.as_chunks_mut::<4>().0.iter_mut().zip(alpha) {
+        *pixel = [r, g, b, a];
+    }
+    rgba
 }
 
 /// The size of the picture of a generator that is drawn to the shape of the composition.
@@ -637,16 +647,29 @@ impl Turned {
 }
 
 /// Lays what `cover` makes (0 to 1) of each pixel of `trace` into `alpha`, a picture `width` pixels wide, keeping the
-/// most opaque. It takes the pixel's place in the picture, its distance to the edge and how far along it is.
-fn lay(alpha: &mut [u8], width: u32, trace: &Trace, cover: impl Fn((f32, f32), f32, f32) -> f32) {
-    for (row, pixels) in trace.pixels.chunks(trace.width as usize).enumerate() {
-        let y = trace.at.1 as usize + row;
-        let to = &mut alpha[y * width as usize + trace.at.0 as usize..][..pixels.len()];
+/// most opaque. It takes the pixel's place in the picture, its distance to the edge and how far along it is. `deep` is
+/// what the pixels farther inside than the trace reaches are worth, when that is the same for all of them.
+fn lay(
+    alpha: &mut [u8],
+    width: u32,
+    trace: &Trace,
+    deep: Option<u8>,
+    cover: impl Fn((f32, f32), f32, f32) -> f32,
+) {
+    trace.rows(|y, from, pixels| {
+        let to = &mut alpha[y as usize * width as usize + from as usize..][..pixels.len()];
         for ((x, to), &(d, along)) in to.iter_mut().enumerate().zip(pixels) {
-            let at = ((trace.at.0 as usize + x) as f32 + 0.5, y as f32 + 0.5);
-            *to = (*to).max((cover(at, d, along) * 255.0).round() as u8);
+            if d == f32::INFINITY {
+                continue;
+            }
+            if let (Some(deep), true) = (deep, d == f32::NEG_INFINITY) {
+                *to = (*to).max(deep);
+            } else {
+                let at = ((from as usize + x) as f32 + 0.5, y as f32 + 0.5);
+                *to = (*to).max((cover(at, d, along) * 255.0).round() as u8);
+            }
         }
-    }
+    });
 }
 
 /// How an outline is drawn, in the pixels of its picture.
@@ -773,7 +796,7 @@ fn outline(generator: &Generator, index: u64, moment: Moment<'_>) -> Frame {
         index,
         width,
         height,
-        rgba: alpha.iter().flat_map(|&a| [r, g, b, a]).collect(),
+        rgba: coloured(&alpha, [r, g, b]),
         alpha: true,
     }
 }
@@ -830,10 +853,12 @@ impl Stroke {
             return;
         }
         let reach = self.band.1.max(-self.band.0) + 1.0;
-        let Some(trace) = trace(&slice.path(shape), self.radius, reach, size) else {
+        let Some(trace) = Trace::new(&slice.path(shape), self.radius, reach, size) else {
             return;
         };
-        lay(alpha, size.0, &trace, |(x, y), d, along| {
+        let fill = (self.fill.clamp(0.0, 1.0) * 255.0).round() as u8;
+        let deep = self.sweeps.is_empty().then_some(fill);
+        lay(alpha, size.0, &trace, deep, |(x, y), d, along| {
             let at = slice.local(x, y);
             self.cover(d, trace.perimeter, at, slice.half, || along)
         });
@@ -857,7 +882,8 @@ impl Stroke {
                 .arcs
                 .iter()
                 .map(|&(start, length)| {
-                    let past = (along - start).rem_euclid(1.0) * perimeter;
+                    let past = along - start;
+                    let past = (past - past.floor()) * perimeter;
                     (past + 0.5).clamp(0.0, 1.0) * (length * perimeter - past + 0.5).clamp(0.0, 1.0)
                 })
                 .fold(0.0, f32::max);
