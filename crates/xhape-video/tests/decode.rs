@@ -1,5 +1,5 @@
 //! Decodes the fixtures: 50 frames of 64x36, each a flat grey a little lighter than the one before,
-//! encoded losslessly with a keyframe every 12 frames, as H.264 in MP4 and VP9 in WebM. No display
+//! encoded losslessly with a keyframe every 12 frames, as H.264 and AV1 in MP4 and VP9 in WebM. No display
 //! is needed; a GPU decoder is used only where the computer has one. `still.png` and `still.jpg` are
 //! one flat grey picture of the same size.
 
@@ -8,7 +8,12 @@ use std::time::{Duration, Instant};
 
 use xhape_video::{PlayerState, Rate, VideoError, VideoFile, VideoPlayer};
 
-const FIXTURES: [&str; 3] = ["gray25.mp4", "gray2997.mp4", "gray25.webm"];
+const FIXTURES: [&str; 4] = [
+    "gray25.mp4",
+    "gray2997.mp4",
+    "gray25.webm",
+    "gray25-av1.mp4",
+];
 
 fn fixture(name: &str) -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -36,6 +41,7 @@ fn open_should_read_the_size_rate_and_frame_count() {
         ("gray25.mp4", Rate::new(25, 1), "h264"),
         ("gray2997.mp4", Rate::new(30_000, 1_001), "h264"),
         ("gray25.webm", Rate::new(25, 1), "vp9"),
+        ("gray25-av1.mp4", Rate::new(25, 1), "av1"),
     ] {
         let file = VideoFile::open(&fixture(name)).unwrap();
         let info = file.info();
