@@ -155,6 +155,7 @@ impl VjEditor {
                 };
                 if let WindowEvent::KeyboardInput { event, .. } = event {
                     editor.place.set(Some(event.physical_key));
+                    editor.keep_keys();
                 }
                 match event {
                     WindowEvent::CursorMoved { position, .. } => {

@@ -253,6 +253,8 @@ impl VjEditor {
         self.on_inspector(
             |d, f| d.on_folded(f),
             |e, row| {
+                // The rows are made again, and the focus would go with the one that had it.
+                e.window.invoke_focus_keys();
                 let act = e.inspector.borrow().row(row).map(|r| r.fold());
                 if let Some(act) = act {
                     e.run_do(act);
