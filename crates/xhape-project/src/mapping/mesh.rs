@@ -203,7 +203,7 @@ fn along(cells: usize, t: f32, smooth: bool, point: impl Fn(usize) -> Point) -> 
 }
 
 /// The places of the unit square on a quad, in perspective; without it when the quad is folded.
-fn perspective([p0, p1, p2, p3]: [Point; 4]) -> impl Fn(f32, f32) -> Point {
+pub(super) fn perspective([p0, p1, p2, p3]: [Point; 4]) -> impl Fn(f32, f32) -> Point {
     let (dx1, dy1) = (p1.x - p2.x, p1.y - p2.y);
     let (dx2, dy2) = (p3.x - p2.x, p3.y - p2.y);
     let (sx, sy) = (p0.x - p1.x + p2.x - p3.x, p0.y - p1.y + p2.y - p3.y);

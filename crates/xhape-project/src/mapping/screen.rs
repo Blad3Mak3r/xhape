@@ -113,7 +113,7 @@ struct Overlap {
 
 /// Every shared side of the visible slices of the enabled screens. Two slices are neighbours along one axis when
 /// they cover at least half of each other's smaller side along the other (so the slices of a grid that only meet at
-/// a corner are not). A turned slice has no side to fade.
+/// a corner are not). A turned slice, or one with a shape of its own, has no side to fade.
 fn overlaps(screens: &[VideoScreen]) -> Vec<Overlap> {
     let slices: Vec<_> = screens
         .iter()
@@ -123,7 +123,7 @@ fn overlaps(screens: &[VideoScreen]) -> Vec<Overlap> {
             let slices = screen.slices.iter().enumerate();
             slices.map(move |(i, slice)| ((s, i), slice))
         })
-        .filter(|(_, slice)| !slice.hidden && slice.rotation == 0.0)
+        .filter(|(_, slice)| !slice.hidden && slice.rotation == 0.0 && slice.shape.is_none())
         .collect();
     let mut found = Vec::new();
     for (at, a) in &slices {
@@ -210,6 +210,8 @@ pub struct OutlineInput {
     pub id: String,
     pub input: Rect,
     pub rotation: f32,
+    /// The edge of its free-form shape, each place from 0 to 1 along the sides of `input`; empty for a plain slice.
+    pub shape: Vec<Point>,
 }
 
 impl From<(String, Rect)> for OutlineInput {
@@ -218,6 +220,7 @@ impl From<(String, Rect)> for OutlineInput {
             id,
             input,
             rotation: 0.0,
+            shape: Vec::new(),
         }
     }
 }
@@ -233,6 +236,10 @@ pub fn outline_inputs(screens: &[VideoScreen]) -> Vec<OutlineInput> {
             id: slice.id.clone(),
             input: slice.input,
             rotation: slice.rotation,
+            shape: slice
+                .shape
+                .as_ref()
+                .map_or_else(Vec::new, SliceShape::drawn_input),
         })
         .collect()
 }
@@ -471,6 +478,7 @@ mod tests {
             rotation: 0.0,
             corners: FULL_CORNERS,
             mesh: None,
+            shape: None,
             pixels: None,
             hidden,
             soft_edge: SoftEdge::default(),
@@ -499,6 +507,7 @@ mod tests {
             rotation: 0.0,
             corners: FULL_CORNERS,
             mesh: None,
+            shape: None,
             pixels: None,
             hidden,
             soft_edge: SoftEdge::default(),

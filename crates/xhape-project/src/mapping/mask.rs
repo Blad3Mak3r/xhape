@@ -2,6 +2,7 @@
 
 use serde::{Deserialize, Serialize};
 
+use super::shape::flatten;
 use super::*;
 use crate::{ProjectError, Result};
 
@@ -29,34 +30,38 @@ impl Mask {
     /// flattened into at most [`MAX_MASK_POINTS`] points. Each point's handles lie along the line between its
     /// neighbours, so four points on a circle or an ellipse give that circle or ellipse.
     pub fn outline(&self) -> Vec<Point> {
-        let n = self.points.len();
-        if !self.smooth || n < 3 {
-            return self.points.clone();
+        flatten(&self.points, |_| self.smooth, MAX_MASK_POINTS)
+    }
+}
+
+/// The place `t` (0 to 1) along the line from point `i` to the next of a closed outline: a curve with a handle at each
+/// end that is `curved`, which lies along the line between that point's neighbours.
+pub(super) fn curve_at(
+    points: &[Point],
+    curved: &impl Fn(usize) -> bool,
+    i: usize,
+    t: f32,
+) -> Point {
+    // 0.5523 is the handle of a quarter circle; the neighbours of a point span two quarters.
+    const HANDLE: f32 = 0.552_284_8 / 2.0;
+    let n = points.len();
+    let tangent = |i: usize| {
+        if !curved(i) {
+            return (0.0, 0.0);
         }
-        // 0.5523 is the handle of a quarter circle; the neighbours of a point span two quarters.
-        let handle = 0.552_284_8 / 2.0;
-        let steps = (MAX_MASK_POINTS / n).clamp(1, 16);
-        let tangent = |i: usize| {
-            let (a, b) = (self.points[(i + n - 1) % n], self.points[(i + 1) % n]);
-            ((b.x - a.x) * handle, (b.y - a.y) * handle)
-        };
-        let mut outline = Vec::with_capacity(n * steps);
-        for i in 0..n {
-            let (a, b) = (self.points[i], self.points[(i + 1) % n]);
-            let (ta, tb) = (tangent(i), tangent((i + 1) % n));
-            let c1 = (a.x + ta.0, a.y + ta.1);
-            let c2 = (b.x - tb.0, b.y - tb.1);
-            for s in 0..steps {
-                let t = s as f32 / steps as f32;
-                let u = 1.0 - t;
-                let (w0, w1, w2, w3) = (u * u * u, 3.0 * u * u * t, 3.0 * u * t * t, t * t * t);
-                outline.push(Point {
-                    x: w0 * a.x + w1 * c1.0 + w2 * c2.0 + w3 * b.x,
-                    y: w0 * a.y + w1 * c1.1 + w2 * c2.1 + w3 * b.y,
-                });
-            }
-        }
-        outline
+        let (a, b) = (points[(i + n - 1) % n], points[(i + 1) % n]);
+        ((b.x - a.x) * HANDLE, (b.y - a.y) * HANDLE)
+    };
+    let next = (i + 1) % n;
+    let (a, b) = (points[i], points[next]);
+    let (ta, tb) = (tangent(i), tangent(next));
+    let c1 = (a.x + ta.0, a.y + ta.1);
+    let c2 = (b.x - tb.0, b.y - tb.1);
+    let u = 1.0 - t;
+    let (w0, w1, w2, w3) = (u * u * u, 3.0 * u * u * t, 3.0 * u * t * t, t * t * t);
+    Point {
+        x: w0 * a.x + w1 * c1.0 + w2 * c2.0 + w3 * b.x,
+        y: w0 * a.y + w1 * c1.1 + w2 * c2.1 + w3 * b.y,
     }
 }
 
@@ -113,11 +118,13 @@ pub enum MaskOp {
     },
 }
 
-/// A ready-made outline for a mask.
+/// A ready-made outline for a mask or a slice.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum MaskShape {
     Rectangle,
+    /// As wide as it is high in the screen's pixels, the largest that fits the middle of the box.
+    Square,
     /// Fills the box, so it is a circle only when the box is square on the screen.
     Ellipse,
     /// A true circle: the widest one that fits the box, in the screen's pixels, at its middle.
@@ -131,7 +138,7 @@ pub enum MaskShape {
 }
 
 /// Points in the unit square, in order.
-fn shape_points(shape: MaskShape) -> Vec<(f32, f32)> {
+pub(super) fn shape_points(shape: MaskShape) -> Vec<(f32, f32)> {
     // `n` points on the ellipse that fills the square, the first at the top.
     let ring = |n: usize| -> Vec<(f32, f32)> {
         (0..n)
@@ -142,7 +149,9 @@ fn shape_points(shape: MaskShape) -> Vec<(f32, f32)> {
             .collect()
     };
     match shape {
-        MaskShape::Rectangle => vec![(0.0, 0.0), (1.0, 0.0), (1.0, 1.0), (0.0, 1.0)],
+        MaskShape::Rectangle | MaskShape::Square => {
+            vec![(0.0, 0.0), (1.0, 0.0), (1.0, 1.0), (0.0, 1.0)]
+        }
         // Four points, drawn smooth (see `Mask::outline`).
         MaskShape::Ellipse | MaskShape::Circle => ring(4),
         MaskShape::Triangle => vec![(0.5, 0.0), (1.0, 1.0), (0.0, 1.0)],
@@ -259,7 +268,10 @@ pub fn edit_masks(
         MaskOp::SetShape { id, shape, size } => {
             let at = find(masks, &id)?;
             let (mut x, mut y, mut w, mut h) = bounding_box(&masks[at].points);
-            if shape == MaskShape::Circle && size.width >= 1.0 && size.height >= 1.0 {
+            if matches!(shape, MaskShape::Circle | MaskShape::Square)
+                && size.width >= 1.0
+                && size.height >= 1.0
+            {
                 // The same number of pixels each way, centred on the box.
                 let side = (w * size.width).min(h * size.height);
                 let (cw, ch) = (side / size.width, side / size.height);
@@ -412,6 +424,7 @@ mod tests {
         edit_masks(&mut masks, MaskOp::Add, || "m".into()).unwrap();
         for shape in [
             MaskShape::Rectangle,
+            MaskShape::Square,
             MaskShape::Ellipse,
             MaskShape::Circle,
             MaskShape::Triangle,

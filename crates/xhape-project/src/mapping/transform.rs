@@ -68,6 +68,11 @@ pub enum MappingGeometryEdit {
         input: Rect,
         rotation: f32,
     },
+    /// The points of a slice's shape on the picture, see [`Slice::set_input_points`].
+    SliceInputPoints {
+        id: String,
+        points: Vec<Point>,
+    },
     SliceOutput {
         id: String,
         /// The slice's [`Slice::output_points`].
@@ -105,6 +110,8 @@ struct Shape<'a> {
     /// How far a turned rectangle is turned, in radians: an input, or a slice or a mask on the output that is one (see
     /// [`turn_of`]).
     turn: f64,
+    /// It is a slice placed by its four corners alone.
+    cornered: bool,
     viewport: Size,
 }
 
@@ -185,6 +192,7 @@ fn input_rect(points: &[Point], viewport: Size) -> (Rect, f32) {
 impl<'a> Shape<'a> {
     fn read(screen: &VideoScreen, target: &'a Target, viewport: Size) -> Result<Self> {
         let turn;
+        let mut cornered = false;
         let aspect = viewport.width / viewport.height;
         let original = match target.kind {
             Kind::SliceInput | Kind::SliceOutput => {
@@ -193,12 +201,20 @@ impl<'a> Shape<'a> {
                     .iter()
                     .find(|s| s.id == target.id)
                     .ok_or_else(|| invalid("unknown slice"))?;
-                if target.kind == Kind::SliceInput {
+                if target.kind == Kind::SliceInput && target.points.is_some() {
+                    turn = 0.0;
+                    slice.input_points(aspect)
+                } else if target.kind == Kind::SliceInput {
                     turn = f64::from(slice.rotation).to_radians();
                     input_corners(slice, viewport).to_vec()
                 } else {
-                    turn = turn_of(&slice.corners, aspect);
-                    slice.output_points().to_vec()
+                    cornered = slice.shape.is_none() && slice.mesh.is_none();
+                    turn = if slice.shape.is_some() {
+                        turn_of(&slice.output_points(), aspect)
+                    } else {
+                        turn_of(&slice.corners, aspect)
+                    };
+                    slice.output_points()
                 }
             }
             Kind::Mask => {
@@ -214,8 +230,7 @@ impl<'a> Shape<'a> {
         let selected = match &target.points {
             None => (0..original.len()).collect(),
             Some(indices) => {
-                if target.kind == Kind::SliceInput
-                    || indices.is_empty()
+                if indices.is_empty()
                     || indices
                         .iter()
                         .enumerate()
@@ -231,8 +246,14 @@ impl<'a> Shape<'a> {
             original,
             selected,
             turn,
+            cornered,
             viewport,
         })
+    }
+
+    /// The rectangle of a slice's part of the picture, which is moved as a whole.
+    fn part(&self) -> bool {
+        self.target.kind == Kind::SliceInput && self.target.points.is_none()
     }
 
     fn whole(&self) -> bool {
@@ -249,12 +270,15 @@ impl<'a> Shape<'a> {
     }
 
     fn linked(&self) -> bool {
-        self.target.linked && self.target.kind == Kind::SliceOutput && self.original.len() == 4
+        self.target.linked && self.cornered
     }
 
     fn geometry_edit(self, points: Vec<Point>) -> Result<MappingGeometryEdit> {
         let id = self.target.id.clone();
         Ok(match self.target.kind {
+            Kind::SliceInput if !self.part() => {
+                MappingGeometryEdit::SliceInputPoints { id, points }
+            }
             Kind::SliceInput => {
                 let (input, rotation) = input_rect(&points, self.viewport);
                 MappingGeometryEdit::SliceInput {
@@ -282,7 +306,7 @@ fn stationary_geometry(
         let target = targets
             .iter()
             .find(|s| s.target.kind == kind && s.target.id == id);
-        let fixed = |index| target.is_none_or(|shape| !shape.selected.contains(&index));
+        let fixed = |index| target.is_none_or(|s| !s.whole() && !s.selected.contains(&index));
         points.extend(
             geometry
                 .iter()
@@ -305,17 +329,17 @@ fn stationary_geometry(
     };
     for slice in screen.slices.iter().filter(|s| !s.hidden) {
         if input {
-            add(
-                Kind::SliceInput,
-                &slice.id,
-                &input_corners(slice, viewport),
-                true,
-            );
+            let points = if slice.shape.is_some() {
+                slice.input_points(viewport.width / viewport.height)
+            } else {
+                input_corners(slice, viewport).to_vec()
+            };
+            add(Kind::SliceInput, &slice.id, &points, true);
         } else {
             add(
                 Kind::SliceOutput,
                 &slice.id,
-                slice.output_points(),
+                &slice.output_points(),
                 slice.mesh.is_none(),
             );
         }
@@ -869,7 +893,9 @@ pub fn preview_mapping_transform(
                     .map(|&index| rotate(shape.original[index], anchor, *viewport, angle))
                     .collect();
                 // The upright rectangle, which is what is saved, keeps within reach as well.
-                let upright = input.then(|| rect_corners(input_rect(&turned, *viewport).0));
+                let upright = shape
+                    .part()
+                    .then(|| rect_corners(input_rect(&turned, *viewport).0));
                 turned
                     .iter()
                     .chain(upright.iter().flatten())
@@ -969,7 +995,7 @@ pub fn preview_mapping_transform(
                 .y
                 .min(limit(before.y, point.y, *REACH.start(), *REACH.end()));
         }
-        if input && shape.turn != 0.0 {
+        if shape.part() && shape.turn != 0.0 {
             // The upright rectangle, which is what is saved, keeps within reach as well.
             let (before, _) = input_rect(&shape.original, *viewport);
             let (after, _) = input_rect(after, *viewport);
@@ -982,7 +1008,7 @@ pub fn preview_mapping_transform(
                     .min(limit(from.y, to.y, *REACH.start(), *REACH.end()));
             }
         }
-        if input && shape.turn == 0.0 && !matches!(gesture, Gesture::Rotate { .. }) {
+        if shape.part() && shape.turn == 0.0 && !matches!(gesture, Gesture::Rotate { .. }) {
             let before = difference(shape.original[2], shape.original[0]);
             let size = difference(after[2], after[0]);
             fraction.x = fraction.x.min(limit(before.x, size.x, MIN_SIDE, f32::MAX));
@@ -1049,6 +1075,17 @@ pub fn apply_mapping_transform(
                         id,
                         input,
                         rotation: Some(rotation),
+                    },
+                    String::new,
+                )?;
+            }
+            MappingGeometryEdit::SliceInputPoints { id, points } => {
+                apply(
+                    &mut screen.slices,
+                    MappingOp::SetInputPoints {
+                        id,
+                        points,
+                        size: transform.viewport,
                     },
                     String::new,
                 )?;
@@ -1148,7 +1185,7 @@ mod tests {
             .zip(before.output_points())
             .enumerate()
         {
-            assert_eq!(a != b, at == 4, "point {at}");
+            assert_eq!(*a != b, at == 4, "point {at}");
         }
     }
 
@@ -1180,6 +1217,38 @@ mod tests {
         assert!((linked[1].x - 0.9).abs() < 1e-5 && linked[1].y == 0.0);
         assert_eq!(linked[0], FULL_CORNERS[0]);
         assert_eq!(linked[2], free[2]);
+    }
+
+    #[test]
+    fn the_points_of_a_shape_move_on_either_stage_and_drag_no_neighbour() {
+        let mut screen = screen();
+        let size = Size {
+            width: 100.0,
+            height: 100.0,
+        };
+        screen.slices[0].set_shape(MaskShape::Diamond, size);
+        let before = screen.slices[0].clone();
+        for kind in ["sliceInput", "sliceOutput"] {
+            let transform = serde_json::from_value(json!({
+                "targets": [{"kind": kind, "id": "slice", "points": [0], "linked": true}],
+                "gesture": {"kind": "move", "from": {"x": 0.5, "y": 0.0}, "to": {"x": 0.6, "y": 0.1}},
+                "viewport": {"width": 100, "height": 100},
+            }))
+            .unwrap();
+            apply_mapping_transform(&mut screen, &transform).unwrap();
+        }
+        let after = &screen.slices[0];
+        for (was, is) in [
+            (before.input_points(1.0), after.input_points(1.0)),
+            (before.output_points(), after.output_points()),
+        ] {
+            assert!((is[0].x - 0.6).abs() < 1e-4 && (is[0].y - 0.1).abs() < 1e-4);
+            for (a, b) in was.iter().zip(&is).skip(1) {
+                assert!((a.x - b.x).abs() < 1e-4 && (a.y - b.y).abs() < 1e-4);
+            }
+        }
+        // The rectangle of the part is the box round the shape.
+        assert!((after.input.y - 0.1).abs() < 1e-4 && (after.input.height - 0.9).abs() < 1e-4);
     }
 
     #[test]
