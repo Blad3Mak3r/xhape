@@ -14,7 +14,7 @@ mod transport;
 mod wiring;
 
 use std::cell::{Cell, RefCell};
-use std::collections::{HashMap, HashSet};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::PathBuf;
 use std::rc::{Rc, Weak};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -169,9 +169,10 @@ struct State {
     /// The cell the keys of the grid act on, and the clips the clipboard holds (whole, for a paste to copy).
     selection: Selection,
     clipboard: Vec<Copied>,
-    /// What is known of the videos, and the ones a worker is reading.
+    /// What is known of the videos, the ones to read, and of those the ones waiting for a worker.
     library: Library,
     loading: HashSet<String>,
+    waiting: VecDeque<String>,
     // None marks pending or silent media; Some marks a confirmed audio stream (even if drawing failed).
     transport_waves: HashMap<String, Option<slint::Image>>,
     then: Option<Then>,
@@ -472,6 +473,7 @@ impl VjEditor {
                 clipboard: Vec::new(),
                 library: Library::default(),
                 loading: HashSet::new(),
+                waiting: VecDeque::new(),
                 transport_waves: HashMap::new(),
                 then: None,
             }),
