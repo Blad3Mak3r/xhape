@@ -224,6 +224,7 @@ fn a_colour_tile_should_land_at_its_offset_and_keep_the_pixels_under_it_when_cle
         w: 2,
         h: 1,
         rgba: vec![255, 0, 0, 255, 0, 0, 0, 0],
+        room: None,
     };
     let mut canvas = vec![0u8; 4 * 3 * 4];
     canvas[(2 * 4 + 1) * 4..][..4].copy_from_slice(&[0, 9, 0, 255]);
@@ -517,6 +518,14 @@ fn an_emoji_should_be_whole_when_it_leans_out_of_its_room() {
         let wide = row.chunks(4).filter(|p| p[3] > 128).count() as f32;
         assert!((wide - 1.7 * em).abs() < 4.0, "{wide} of {em}");
     }
+}
+
+#[test]
+fn a_sheet_should_leave_room_round_an_emoji_so_a_rain_keeps_its_gaps() {
+    let drawn = sheet(&test_family("rain"), Part::Letter, (320, 180)).unwrap();
+    let tall = 180.0 / drawn.rows as f32 / drawn.em;
+    // An em and a quarter of one on each side, and the edge of the cell.
+    assert!((1.5..1.7).contains(&tall), "{tall} ems");
 }
 
 #[test]

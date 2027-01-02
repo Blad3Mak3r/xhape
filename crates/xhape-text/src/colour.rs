@@ -16,6 +16,8 @@ use crate::{Face, SMALL_EM};
 
 /// Most pixels of a side a bitmap glyph may have, so a hostile font cannot ask for gigabytes.
 const MAX_BITMAP: u32 = 2048;
+/// The room round the em box a COLR glyph takes in a sheet of parts, in ems.
+const MARGIN: f32 = 0.25;
 /// The same for a side of what a COLR glyph paints.
 const MAX_PAINTED: f32 = 4096.0;
 
@@ -27,6 +29,8 @@ pub(crate) struct Tile {
     pub w: usize,
     pub h: usize,
     pub rgba: Vec<u8>,
+    /// The left, top, right and bottom of the room it takes in a sheet of parts, from its origin; `None` for the picture's.
+    pub room: Option<[f32; 4]>,
 }
 
 /// Whether the face has a colour picture of `glyph`.
@@ -125,6 +129,7 @@ fn bitmap(image: &BitmapGlyph<'_>, png: &[u8], em: f32, upem: f32) -> Option<Til
         w: dw,
         h: dh,
         rgba,
+        room: None,
     })
 }
 
@@ -617,12 +622,23 @@ fn colr(face: &Face, glyph: GlyphId, em: f32) -> Option<Tile> {
         .iter()
         .flat_map(|p| p.map(|v| (v * 255.0).round().clamp(0.0, 255.0) as u8))
         .collect();
+    // How far apart a rain of emoji falls comes from it, so the shows that have one keep their look.
+    let margin = em * MARGIN;
+    let advance = face.advances.advance_width(glyph).map_or(em, |a| a * s);
+    let ascent = (face.metrics.ascent * s).max(em * 0.8);
+    let descent = (face.metrics.descent * s).min(-em * 0.2);
     Some(Tile {
         x: left as i32,
         y: top as i32,
         w,
         h,
         rgba,
+        room: Some([
+            -margin,
+            -ascent - margin,
+            advance + margin,
+            margin - descent,
+        ]),
     })
 }
 

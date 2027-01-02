@@ -260,7 +260,10 @@ pub(super) fn keep_glyph(face: &Arc<Face>, id: GlyphId, em: f32) -> Option<Arc<G
 fn draw_glyph(face: &Face, id: GlyphId, em: f32) -> Option<Glyph> {
     if let Some(tile) = colour::tile(face, id, em) {
         let corner = [tile.x as f32, tile.y as f32];
-        return Some(Glyph::new(corner, (tile.w, tile.h), tile.rgba, true, em));
+        return Some(Glyph {
+            room: tile.room,
+            ..Glyph::new(corner, (tile.w, tile.h), tile.rgba, true, em)
+        });
     }
     let ink = outline::ink(face, id, em, [0.0; 2])?;
     let corner = [ink.left as f32, ink.top as f32];
@@ -284,7 +287,8 @@ impl Letters {
         self.letters.last().map_or(0, |last| last.part(by) + 1)
     }
 
-    /// The left, top, right and bottom of the ink of each part, from the middle of the block.
+    /// The left, top, right and bottom of the room each part takes, from the middle of the block: that of its ink, and some
+    /// more for an emoji in layers.
     fn boxes(&self, by: Part) -> Vec<[f32; 4]> {
         let mut boxes = vec![[f32::MAX, f32::MAX, f32::MIN, f32::MIN]; self.count(by)];
         for letter in &self.letters {
@@ -297,6 +301,13 @@ impl Letters {
             *y0 = y0.min(top);
             *x1 = x1.max(left + drawn.width as f32 * pixel);
             *y1 = y1.max(top + drawn.height as f32 * pixel);
+            if let Some(room) = drawn.room {
+                let [l, t, r, b] = room.map(|side| side * pixel);
+                *x0 = x0.min(letter.origin[0] + l);
+                *y0 = y0.min(letter.origin[1] + t);
+                *x1 = x1.max(letter.origin[0] + r);
+                *y1 = y1.max(letter.origin[1] + b);
+            }
         }
         boxes
     }

@@ -18,6 +18,8 @@ pub struct Glyph {
     pub coloured: bool,
     /// The em it is drawn at.
     pub(super) em: f32,
+    /// See [`colour::Tile::room`].
+    pub(super) room: Option<[f32; 4]>,
 }
 
 impl Glyph {
@@ -38,6 +40,7 @@ impl Glyph {
             bytes,
             coloured,
             em,
+            room: None,
         }
     }
 }
