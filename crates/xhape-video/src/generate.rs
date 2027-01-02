@@ -1,7 +1,7 @@
 //! The pictures of the VJ grid's generators, made on the CPU. They are small and stretched over the
 //! composition when drawn, so making one costs little; a picture that does not change keeps its
-//! index, so the screens upload it once. Texts and those that draw slices only say what to draw, and the GPU
-//! draws it at the composition's size ([`Drawing`]).
+//! index, so the screens upload it once. Texts and those that draw slices or the sound only say what to draw, and the
+//! GPU draws it at the composition's size ([`Drawing`]).
 
 use std::collections::hash_map::DefaultHasher;
 use std::hash::{Hash, Hasher};

@@ -119,6 +119,9 @@ impl Screen {
             letters.release(slot);
             media_slots(slot).for_each(|slot| letters.release(slot));
         }
+        if let Some(shapes) = &mut self.shapes {
+            shapes.release(slot);
+        }
     }
 }
 

@@ -6,6 +6,7 @@ mod bc3;
 mod bc7;
 mod clock;
 pub mod patience;
+pub mod shapes;
 mod shared;
 pub mod strokes;
 mod timecode;

@@ -5,8 +5,8 @@ use xhape_core::strokes::{Row, Side, Strokes};
 
 /// The texture format a picture is drawn into: the picture's own.
 pub(super) const TARGET: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8UnormSrgb;
-/// The width of the texture of lines, which every GPU can have: two texels a line.
-const WIDE: u32 = 2048;
+/// The width of a [`make_table`], which every GPU can have.
+pub(super) const WIDE: u32 = 2048;
 /// A strip: five vectors, its lines and the size of the picture.
 const ROW: u64 = 5 * 16 + 2 * 8;
 
@@ -102,20 +102,7 @@ impl Drawer {
 
     /// Room for `rows` strips and `high` rows of lines, and as much again for the picture to change.
     fn make_source(&self, device: &wgpu::Device, rows: u64, high: u32) -> Source {
-        let sides = device.create_texture(&wgpu::TextureDescriptor {
-            label: Some("strokes"),
-            size: wgpu::Extent3d {
-                width: WIDE,
-                height: high,
-                depth_or_array_layers: 1,
-            },
-            mip_level_count: 1,
-            sample_count: 1,
-            dimension: wgpu::TextureDimension::D2,
-            format: wgpu::TextureFormat::Rgba32Float,
-            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
-            view_formats: &[],
-        });
+        let sides = make_table(device, high);
         let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("strokes"),
             layout: &self.layout,
@@ -169,20 +156,7 @@ impl Drawer {
         };
         if !rows.is_empty() {
             queue.write_buffer(&source.rows, 0, &rows_bytes);
-            queue.write_texture(
-                source.sides.as_image_copy(),
-                &sides_bytes,
-                wgpu::TexelCopyBufferLayout {
-                    offset: 0,
-                    bytes_per_row: Some(WIDE * 16),
-                    rows_per_image: Some(high),
-                },
-                wgpu::Extent3d {
-                    width: WIDE,
-                    height: high,
-                    depth_or_array_layers: 1,
-                },
-            );
+            write_table(queue, &source.sides, &sides_bytes);
         }
         let [r, g, b] = strokes.colour().map(light);
         let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
@@ -206,6 +180,47 @@ impl Drawer {
         self.sources[slot] = Some(source);
         (rows_bytes.len() + sides_bytes.len()) as u64
     }
+}
+
+/// A texture of `high` rows of [`WIDE`] vectors, for a shader to read a long list from: two texels a line of
+/// strokes or a particle.
+pub(super) fn make_table(device: &wgpu::Device, high: u32) -> wgpu::Texture {
+    device.create_texture(&wgpu::TextureDescriptor {
+        label: Some("table"),
+        size: wgpu::Extent3d {
+            width: WIDE,
+            height: high,
+            depth_or_array_layers: 1,
+        },
+        mip_level_count: 1,
+        sample_count: 1,
+        dimension: wgpu::TextureDimension::D2,
+        format: wgpu::TextureFormat::Rgba32Float,
+        usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+        view_formats: &[],
+    })
+}
+
+/// Writes `bytes`, which are whole rows, from the first of `table`.
+pub(super) fn write_table(queue: &wgpu::Queue, table: &wgpu::Texture, bytes: &[u8]) {
+    let high = bytes.len() as u32 / (WIDE * 16);
+    if high == 0 {
+        return;
+    }
+    queue.write_texture(
+        table.as_image_copy(),
+        bytes,
+        wgpu::TexelCopyBufferLayout {
+            offset: 0,
+            bytes_per_row: Some(WIDE * 16),
+            rows_per_image: Some(high),
+        },
+        wgpu::Extent3d {
+            width: WIDE,
+            height: high,
+            depth_or_array_layers: 1,
+        },
+    );
 }
 
 /// The light of an sRGB value, which the texture encodes back.
