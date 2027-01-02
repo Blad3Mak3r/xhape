@@ -152,6 +152,9 @@ const base = import.meta.env.BASE_URL;
     <p class="lead" data-i18n="lead">Build timelines and run cues with timecode in CUE. Launch and mix visuals on the fly in VJ. Two modes in one desktop app for live shows.</p>
     <div id="order-strip" class="hero-actions">
       <GetButtons />
+      <a class="hunt" href="https://www.producthunt.com/products/xhape?embed=true&utm_source=badge-featured&utm_medium=badge&utm_campaign=badge-xhape">
+        <img src="https://api.producthunt.com/widgets/embed-image/v1/featured.svg?post_id=1386187&theme=dark" width="250" height="54" alt="Find Xhape on Product Hunt" data-i18n-alt="hunt_alt">
+      </a>
     </div>
     <p class="release">
       <a href="https://github.com/Blad3Mak3r/xhape/releases/latest">v<span data-version>{version}</span></a>
@@ -160,7 +163,7 @@ const base = import.meta.env.BASE_URL;
     <figure class="hero-figure">
       <div class="hero-frame">
         <div class="hero-video" id="hero-video">
-          <video src={base + "video/xhape.mp4"} poster={base + "img/video-poster.webp"} width="1920" height="1080" preload="none" controls playsinline aria-label="Xhape in 55 seconds: VJ mode, the timeline, Live and the web remote" data-i18n-aria="video_label"></video>
+          <video src={base + "video/xhape.mp4"} poster={base + "img/video-poster.webp"} width="1920" height="1080" preload="none" controls playsinline aria-label="Xhape in a minute and a half: VJ mode, the timeline, Live and the web remote" data-i18n-aria="video_label"></video>
           <button class="hero-video-play" type="button" hidden>
             <span class="label">
               <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M7 4.5v15l12.5-7.5z" fill="currentColor"/></svg>
@@ -169,7 +172,7 @@ const base = import.meta.env.BASE_URL;
           </button>
         </div>
       </div>
-      <figcaption data-i18n="video_caption">Xhape in 55 seconds, with music.</figcaption>
+      <figcaption data-i18n="video_caption">Xhape in a minute and a half, with music.</figcaption>
     </figure>
   </div>
 </section>

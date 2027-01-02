@@ -36,7 +36,7 @@ launching clips and mixing visuals on the fly. Each section links to its corresp
 | `site/src/components/` | `GetButtons.astro` (the download buttons the landing adapts to the visitor's system) and `OsSprite.astro` (the OS icons as an SVG sprite). |
 | `site/src/pages/downloads.astro` | The downloads page: static links to the stable names, no API call. |
 | `site/public/img/` | Xhape screenshots and the Xhape symbol. The video guide uses copies of some screenshots in `docs/screenshots/`. |
-| `site/public/video/` | The 55 second video of the hero. Its poster is `site/public/img/video-poster.webp`. |
+| `site/public/video/` | The video of the hero, a minute and a half long. Its poster is `site/public/img/video-poster.webp`. |
 | `site/public/fonts/` | Archivo (variable, latin), self-hosted, with its OFL licence. |
 
 The three version labels read the root package.json at build time. scripts/set-version.mjs updates that source
