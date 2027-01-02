@@ -1,23 +1,23 @@
 //! The pictures of the generators that follow the sound: the spectrum, the waveform and the
-//! particles. Each is a pure function of the sound and the time, over a clear background.
+//! particles. Each is a pure function of the sound and the time, over a clear background. Here is only what to draw,
+//! which the GPU does ([`xhape_core::shapes`]).
 
 use std::f32::consts::{PI, TAU};
 use std::hash::{Hash, Hasher};
-use std::ops::Range;
 use std::sync::Arc;
 
+use xhape_core::shapes::{Dot, Mark, Paint, Shapes, Spot, What, between};
 use xhape_project::generator::{
     Generator, PARTICLE_PULSE, ParticleFlow, SpectrumStyle, WaveformStyle, rgb,
 };
 use xhape_project::vj_modulation::Sound;
 
-use super::{Moment, picture_size};
-use crate::decode::Frame;
+use super::{Moment, canvas_size, drawing};
+use crate::decode::{Drawing, Frame};
 
-/// The most pixels all the particles together may touch before their picture is made smaller, and
-/// the narrowest it is made: big soft particles lose nothing when stretched.
-const PARTICLE_PIXELS: f32 = 800_000.0;
-const PARTICLE_WIDTH: f32 = 240.0;
+/// The most pixels all the particles together may touch before their picture is made smaller: big soft particles
+/// lose nothing when stretched, and a small GPU takes some milliseconds to draw this many.
+const PARTICLE_PIXELS: f32 = 32_000_000.0;
 
 /// Tells `hash` what the picture of `generator` depends on besides its settings: the same for the
 /// same picture, so silence is drawn once.
@@ -49,10 +49,10 @@ pub(super) fn hash(generator: &Generator, moment: Moment<'_>, hash: &mut impl Ha
 /// The picture of `generator` for `index`.
 pub(super) fn picture(generator: &Generator, index: u64, moment: Moment<'_>) -> Frame {
     let colour = |hex: &str| rgb(hex).unwrap_or([255, 255, 255]);
-    let size = picture_size(moment.size);
+    let size = canvas_size(moment.size);
     let scale = size.0 as f32 / moment.size.0.max(1) as f32;
     let (w, h) = (size.0 as f32, size.1 as f32);
-    let (size, rgba) = match *generator {
+    let (size, what) = match *generator {
         Generator::Spectrum {
             ref from,
             ref to,
@@ -64,56 +64,70 @@ pub(super) fn picture(generator: &Generator, index: u64, moment: Moment<'_>) -> 
             mirror,
         } => {
             let levels = levels(moment.sound, bars as usize, gain);
-            let between = Between(colour(from), colour(to));
-            let mut mask = Mask::new(size);
-            let rgba = match style {
-                SpectrumStyle::Bars | SpectrumStyle::Line => {
-                    // How far up a level of 1 goes, and where 0 is.
-                    let (base, tall) = if mirror { (h / 2.0, h / 2.0) } else { (h, h) };
-                    if style == SpectrumStyle::Bars {
-                        let room = w / levels.len() as f32;
-                        for (at, level) in levels.iter().enumerate() {
-                            let x = at as f32 * room + room * gap / 2.0;
-                            let up = level * tall;
-                            let down = if mirror { up } else { 0.0 };
-                            mask.block(x..x + room * (1.0 - gap), base - up..base + down);
-                        }
-                    } else {
-                        let last = (levels.len() - 1) as f32;
-                        let half = line_width * scale / 2.0;
-                        let sides: &[f32] = if mirror { &[-1.0, 1.0] } else { &[-1.0] };
-                        for side in sides {
-                            // Kept whole at both ends of its reach.
-                            let points: Vec<_> = levels
-                                .iter()
-                                .enumerate()
-                                .map(|(at, level)| {
-                                    let y = base + side * level * tall;
-                                    (at as f32 / last * w, y.clamp(half, (h - half).max(half)))
-                                })
-                                .collect();
-                            mask.path(&points, half);
-                        }
-                    }
-                    mask.paint(&between, |_, y| (base - y).abs() / tall)
+            let colours = [colour(from), colour(to)];
+            // How far up a level of 1 goes, and where 0 is.
+            let (base, tall) = if mirror { (h / 2.0, h / 2.0) } else { (h, h) };
+            let upwards = Paint {
+                colours,
+                middle: (0.0, base),
+                axes: (0.0, 1.0),
+                inner: 0.0,
+                reach: tall,
+            };
+            let what = match style {
+                SpectrumStyle::Bars => {
+                    let room = w / levels.len() as f32;
+                    let bar = |(at, level): (usize, &f32)| {
+                        let x = at as f32 * room + room * gap / 2.0;
+                        let up = level * tall;
+                        let down = if mirror { up } else { 0.0 };
+                        Mark::Block([x, base - up, x + room * (1.0 - gap), base + down])
+                    };
+                    What::Marks(levels.iter().enumerate().map(bar).collect(), upwards)
+                }
+                SpectrumStyle::Line => {
+                    let last = (levels.len() - 1) as f32;
+                    let half = line_width * scale / 2.0;
+                    let sides: &[f32] = if mirror { &[-1.0, 1.0] } else { &[-1.0] };
+                    let marks = sides.iter().flat_map(|side| {
+                        // Kept whole at both ends of its reach.
+                        let points: Vec<_> = levels
+                            .iter()
+                            .enumerate()
+                            .map(|(at, level)| {
+                                let y = base + side * level * tall;
+                                (at as f32 / last * w, y.clamp(half, (h - half).max(half)))
+                            })
+                            .collect();
+                        path(&points, half)
+                    });
+                    What::Marks(marks.collect(), upwards)
                 }
                 SpectrumStyle::Radial => {
                     let (inner, reach) = (0.2 * w.min(h), 0.28 * w.min(h));
                     let count = levels.len() * if mirror { 2 } else { 1 };
                     let half = (PI * inner / count as f32 * (1.0 - gap)).max(0.5);
-                    for at in 0..count {
+                    let bar = |at: usize| {
                         let level = levels[if mirror { at.min(count - 1 - at) } else { at }];
                         // Clockwise from the top.
                         let (sin, cos) = ((at as f32 + 0.5) / count as f32 * TAU).sin_cos();
                         let point = |r: f32| (w / 2.0 + sin * r, h / 2.0 - cos * r);
-                        mask.stroke(point(inner), point(inner + level * reach), half);
-                    }
-                    mask.paint(&between, |x, y| {
-                        (distance(x - w / 2.0, y - h / 2.0) - inner) / reach
-                    })
+                        Mark::Line {
+                            ends: [point(inner), point(inner + level * reach)],
+                            half,
+                        }
+                    };
+                    let outwards = Paint {
+                        colours,
+                        middle: (w / 2.0, h / 2.0),
+                        axes: (1.0, 1.0),
+                        inner,
+                        reach,
+                    };
+                    What::Marks((0..count).map(bar).collect(), outwards)
                 }
             };
-            (size, rgba)
+            (size, what)
         }
         Generator::Waveform {
             colour: ref c,
@@ -147,10 +161,14 @@ pub(super) fn picture(generator: &Generator, index: u64, moment: Moment<'_>) -> 
                         .collect()
                 }
             };
-            let mut mask = Mask::new(size);
-            mask.path(&points, half);
-            let line = colour(c);
-            (size, mask.paint(&Between(line, line), |_, _| 0.0))
+            let even = Paint {
+                colours: [colour(c); 2],
+                middle: (0.0, 0.0),
+                axes: (0.0, 0.0),
+                inner: 0.0,
+                reach: 1.0,
+            };
+            (size, What::Marks(path(&points, half), even))
         }
         Generator::Particles {
             ref from,
@@ -165,31 +183,38 @@ pub(super) fn picture(generator: &Generator, index: u64, moment: Moment<'_>) -> 
             pulse,
         } => {
             let most = particle_size * h * (1.0 + PARTICLE_PULSE);
-            let smaller = (PARTICLE_PIXELS / (count * most * most)).sqrt();
-            let width = (w * smaller.min(1.0)).max(PARTICLE_WIDTH.min(w));
-            let size = (width as u32, ((h * width / w) as u32).max(1));
+            // By halves, so that a size or a count that moves hardly ever makes another texture.
+            let mut smaller = 1;
+            while count * (most / smaller as f32).powi(2) > PARTICLE_PIXELS {
+                smaller *= 2;
+            }
+            let size = ((size.0 / smaller).max(1), (size.1 / smaller).max(1));
             let swarm = Swarm {
                 count: count as u64,
                 radius: particle_size / 2.0 * (1.0 + pulse * moment.sound.levels[band as usize]),
                 softness,
                 flow,
                 travel: travel(speed, push, moment.sound.travel[band as usize], moment),
-                colours: Between(colour(from), colour(to)),
+                colours: [colour(from), colour(to)],
             };
-            (size, swarm.draw(size))
+            (size, What::Dots(swarm.dots(size)))
         }
         _ => unreachable!("only the generators that hear are drawn here"),
     };
-    Frame {
-        texture: None,
-        shared: None,
-        drawing: None,
+    drawing(
+        Drawing::Shapes(Arc::new(Shapes { size, what })),
+        size,
         index,
-        width: size.0,
-        height: size.1,
-        rgba,
-        alpha: true,
-    }
+    )
+}
+
+/// The line through `points`, `half` to each side.
+fn path(points: &[Spot], half: f32) -> Vec<Mark> {
+    let lines = points.windows(2).map(|pair| Mark::Line {
+        ends: [pair[0], pair[1]],
+        half,
+    });
+    lines.collect()
 }
 
 /// How many times particles have gone across before the launch, so that going backwards never comes to a time before
@@ -215,139 +240,6 @@ fn levels(sound: &Sound, bars: usize, gain: f32) -> Vec<f32> {
         .collect()
 }
 
-/// A colour between two.
-struct Between([u8; 3], [u8; 3]);
-
-impl Between {
-    fn at(&self, along: f32) -> [u8; 3] {
-        let along = along.clamp(0.0, 1.0);
-        std::array::from_fn(|i| {
-            let (a, b) = (f32::from(self.0[i]), f32::from(self.1[i]));
-            (a + (b - a) * along).round() as u8
-        })
-    }
-}
-
-/// The pixels, of `max`, that `from..to` touches.
-fn pixels(from: f32, to: f32, max: u32) -> Range<u32> {
-    let clamp = |v: f32| v.clamp(0.0, max as f32) as u32;
-    clamp(from.floor())..clamp(to.ceil())
-}
-
-/// The share `cover` of a pixel as its alpha.
-fn solid(cover: f32) -> u8 {
-    // Not `round`, a call for every pixel on processors without its instruction.
-    (cover.clamp(0.0, 1.0) * 255.0 + 0.5) as u8
-}
-
-/// How far `(x, y)` is from the origin; `hypot` guards against numbers no picture has, slowly.
-fn distance(x: f32, y: f32) -> f32 {
-    (x * x + y * y).sqrt()
-}
-
-/// How solid each pixel of a picture is. Where shapes overlap, the more solid shows.
-struct Mask {
-    width: u32,
-    height: u32,
-    alpha: Vec<u8>,
-}
-
-impl Mask {
-    fn new((width, height): (u32, u32)) -> Self {
-        Self {
-            width,
-            height,
-            alpha: vec![0; width as usize * height as usize],
-        }
-    }
-
-    fn put(&mut self, x: u32, y: u32, cover: f32) {
-        let at = &mut self.alpha[y as usize * self.width as usize + x as usize];
-        *at = (*at).max(solid(cover));
-    }
-
-    /// An upright rectangle, its edges smooth, over what is there.
-    fn block(&mut self, across: Range<f32>, down: Range<f32>) {
-        // How much of the pixel from `at` lies inside.
-        let cover = |at: u32, r: &Range<f32>| {
-            ((at as f32 + 1.0).min(r.end) - (at as f32).max(r.start)).clamp(0.0, 1.0)
-        };
-        let columns = pixels(across.start, across.end, self.width);
-        for y in pixels(down.start, down.end, self.height) {
-            let row = cover(y, &down);
-            let start = y as usize * self.width as usize;
-            let line = &mut self.alpha[start..start + self.width as usize];
-            // Only the first and last columns are cut by an edge.
-            line[columns.start as usize..columns.end as usize].fill(solid(row));
-            for x in [columns.start, columns.end.saturating_sub(1)] {
-                if columns.contains(&x) {
-                    line[x as usize] = solid(row * cover(x, &across));
-                }
-            }
-        }
-    }
-
-    /// The line through `points`, `half` to each side.
-    fn path(&mut self, points: &[(f32, f32)], half: f32) {
-        for pair in points.windows(2) {
-            self.stroke(pair[0], pair[1], half);
-        }
-    }
-
-    /// The straight line from `a` to `b`, `half` to each side, with round ends.
-    fn stroke(&mut self, a: (f32, f32), b: (f32, f32), half: f32) {
-        let (dx, dy) = (b.0 - a.0, b.1 - a.1);
-        let square = dx * dx + dy * dy;
-        let out = half + 1.0;
-        for y in pixels(a.1.min(b.1) - out, a.1.max(b.1) + out, self.height) {
-            let py = y as f32 + 0.5;
-            let (mut from, mut to) = (a.0.min(b.0) - out, a.0.max(b.0) + out);
-            if dy.abs() > 0.01 {
-                // Only the part of the row near the line, which a long slanted one crosses quickly.
-                let middle = a.0 + (py - a.1) * dx / dy;
-                let reach = out * square.sqrt() / dy.abs();
-                from = from.max(middle - reach);
-                to = to.min(middle + reach);
-            }
-            for x in pixels(from, to, self.width) {
-                let px = x as f32 + 0.5;
-                let along = if square > 0.0 {
-                    (((px - a.0) * dx + (py - a.1) * dy) / square).clamp(0.0, 1.0)
-                } else {
-                    0.0
-                };
-                let away = distance(px - a.0 - along * dx, py - a.1 - along * dy);
-                self.put(x, y, half + 0.5 - away);
-            }
-        }
-    }
-
-    /// The picture, each pixel as far `along` from one colour to the other as its place says.
-    fn paint(self, colours: &Between, along: impl Fn(f32, f32) -> f32) -> Arc<[u8]> {
-        let table: [[u8; 3]; 256] = std::array::from_fn(|at| colours.at(at as f32 / 255.0));
-        let width = self.width as usize;
-        let mut rgba = clear(self.alpha.len());
-        if let Some(rgba) = Arc::get_mut(&mut rgba) {
-            let rows = rgba.as_chunks_mut::<4>().0.chunks_exact_mut(width);
-            for (y, (row, alphas)) in rows.zip(self.alpha.chunks_exact(width)).enumerate() {
-                for (x, (pixel, &alpha)) in row.iter_mut().zip(alphas).enumerate() {
-                    if alpha > 0 {
-                        let along = along(x as f32 + 0.5, y as f32 + 0.5);
-                        let [r, g, b] = table[usize::from(solid(along))];
-                        *pixel = [r, g, b, alpha];
-                    }
-                }
-            }
-        }
-        rgba
-    }
-}
-
-/// `pixels` clear pixels.
-fn clear(pixels: usize) -> Arc<[u8]> {
-    std::iter::repeat_n(0, pixels * 4).collect()
-}
-
 /// Four numbers from 0 to 1 made from `a` and `b`, the same each time.
 fn random(a: u64, b: u64) -> [f32; 4] {
     let mut z = (a << 32 ^ b).wrapping_add(0x9E37_79B9_7F4A_7C15);
@@ -365,7 +257,7 @@ struct Swarm {
     flow: ParticleFlow,
     /// How far they have gone, in compositions.
     travel: f64,
-    colours: Between,
+    colours: [[u8; 3]; 2],
 }
 
 impl Swarm {
@@ -413,46 +305,22 @@ impl Swarm {
         }
     }
 
-    fn draw(&self, (width, height): (u32, u32)) -> Arc<[u8]> {
+    /// The particles in a picture of `width` x `height` pixels.
+    fn dots(&self, (width, height): (u32, u32)) -> Vec<Dot> {
         let tall = height as f32;
-        let mut rgba = clear(width as usize * height as usize);
-        let Some(all) = Arc::get_mut(&mut rgba) else {
-            return rgba;
-        };
-        let all = all.as_chunks_mut::<4>().0;
-        for id in 0..self.count {
+        let dot = |id| {
             let (x, y, radius, strong) = self.particle(id, width as f32 / tall);
-            let (x, y, radius) = (x * tall, y * tall, (radius * tall).max(0.5));
+            let radius = (radius * tall).max(0.5);
             let [tone, ..] = random(id, u64::MAX - 1);
-            let colour = self.colours.at(tone).map(u32::from);
-            // Over how many pixels its edge fades.
-            let edge = radius * self.softness + 1.0;
-            for py in pixels(y - radius - 1.0, y + radius + 1.0, height) {
-                let row = py as usize * width as usize;
-                for px in pixels(x - radius - 1.0, x + radius + 1.0, width) {
-                    let away = distance(px as f32 + 0.5 - x, py as f32 + 0.5 - y);
-                    let cover = ((radius + 0.5 - away) / edge).clamp(0.0, 1.0) * strong;
-                    let alpha = u32::from(solid(cover));
-                    if alpha == 0 {
-                        continue;
-                    }
-                    // Particles that overlap add up, as lights do, their colours by their weight.
-                    let pixel = &mut all[row + px as usize];
-                    if pixel[3] == 0 {
-                        let [r, g, b] = colour.map(|c| c as u8);
-                        *pixel = [r, g, b, alpha as u8];
-                        continue;
-                    }
-                    let under = u32::from(pixel[3]);
-                    let sum = under + alpha;
-                    for (c, new) in pixel.iter_mut().zip(colour) {
-                        *c = ((u32::from(*c) * under + new * alpha) / sum) as u8;
-                    }
-                    pixel[3] = sum.min(255) as u8;
-                }
+            Dot {
+                middle: (x * tall, y * tall),
+                radius,
+                edge: radius * self.softness + 1.0,
+                strong,
+                colour: between(self.colours, tone),
             }
-        }
-        rgba
+        };
+        (0..self.count).map(dot).collect()
     }
 }
 
@@ -487,12 +355,12 @@ mod tests {
     }
 
     fn pixel(frame: &Frame, x: u32, y: u32) -> [u8; 4] {
-        frame.rgba.as_chunks::<4>().0[(y * frame.width + x) as usize]
+        frame.rgba().as_chunks::<4>().0[(y * frame.width + x) as usize]
     }
 
     fn lit(frame: &Frame) -> usize {
-        let pixels = frame.rgba.as_chunks::<4>().0;
-        pixels.iter().filter(|p| p[3] > 0).count()
+        let rgba = frame.rgba();
+        rgba.as_chunks::<4>().0.iter().filter(|p| p[3] > 0).count()
     }
 
     /// A sound whose low half is at `low` and whose high half is silent.
@@ -593,17 +461,17 @@ mod tests {
         let quiet = Sound::default();
         let still = drawn(&particles, at(&quiet, 0));
         assert!(lit(&still) > 100);
-        assert_eq!(still.rgba, drawn(&particles, at(&quiet, 0)).rgba);
-        assert_ne!(still.rgba, drawn(&particles, at(&quiet, 500)).rgba);
+        assert_eq!(still.drawing, drawn(&particles, at(&quiet, 0)).drawing);
+        assert_ne!(still.drawing, drawn(&particles, at(&quiet, 500)).drawing);
         let mut heard = Sound::default();
         heard.travel[0] = 0.5;
-        assert_ne!(still.rgba, drawn(&particles, at(&heard, 0)).rgba);
+        assert_ne!(still.drawing, drawn(&particles, at(&heard, 0)).drawing);
         let mut loud = Sound::default();
         loud.levels[0] = 1.0;
         assert!(lit(&drawn(&particles, at(&loud, 0))) > 2 * lit(&still));
         let mut other = Sound::default();
         other.levels[1] = 1.0;
-        assert_eq!(still.rgba, drawn(&particles, at(&other, 0)).rgba);
+        assert_eq!(still.drawing, drawn(&particles, at(&other, 0)).drawing);
     }
 
     #[test]
@@ -617,8 +485,11 @@ mod tests {
             };
             drawn(&particles, moment)
         };
-        assert_eq!(gone(2.0).rgba, drawn(&particles, at(&quiet, 2_000)).rgba);
-        assert_ne!(gone(-2.0).rgba, gone(0.0).rgba);
+        assert_eq!(
+            gone(2.0).drawing,
+            drawn(&particles, at(&quiet, 2_000)).drawing
+        );
+        assert_ne!(gone(-2.0).drawing, gone(0.0).drawing);
         assert!(lit(&gone(-1000.0)) > 100);
         // Across the launch they move as little as at any other time.
         let swarm = |travel| Swarm {
@@ -627,7 +498,7 @@ mod tests {
             softness: 0.0,
             flow: ParticleFlow::Up,
             travel,
-            colours: Between([0; 3], [0; 3]),
+            colours: [[0; 3]; 2],
         };
         let (before, after) = (
             swarm(-0.001).particle(3, 1.8),
@@ -645,7 +516,7 @@ mod tests {
             softness: 0.0,
             flow,
             travel,
-            colours: Between([0; 3], [0; 3]),
+            colours: [[0; 3]; 2],
         };
         let moved = |flow| {
             // One that does not start its way again meanwhile.
@@ -675,9 +546,9 @@ mod tests {
             size: (3840, 2160),
             ..at(&sound, 0)
         };
-        assert_eq!(drawn(&most, moment).width, 240);
+        assert_eq!(drawn(&most, moment).width, 960);
         let few = generator(serde_json::json!({ "kind": "particles" }));
-        assert_eq!(drawn(&few, moment).width, 1920);
+        assert_eq!(drawn(&few, moment).width, 3840);
     }
 
     /// How long each picture takes to make: `cargo test --release -p xhape-video sound_costs --

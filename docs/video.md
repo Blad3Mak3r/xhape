@@ -478,6 +478,13 @@ each stretched when drawn. The picture's index changes with its parameters and i
 only then. Between a strobe's flashes the layer shows nothing. The screens and the output monitor draw them as any other
 picture.
 
+**Spectrum**, **Waveform** and **Particles** follow the sound, so their picture changes on every frame. `generate/sound.rs` only
+says what to draw (`xhape_core::shapes`: rectangles, lines with round ends, or particles), at the size of the composition (at most
+8192 a side), and the GPU draws it (`xhape-render/src/shapes.rs`); `Shapes::rgba_into` does the same sums on the CPU for what has
+no GPU, and a test compares both. The rectangles and lines keep the most solid where they overlap. Particles add up in their
+order, which a GPU cannot blend, so the picture is cut in tiles and each pixel goes through the particles of its own. Particles
+that would touch more than 32 million pixels all together are drawn at a half, a quarter or an eighth of the size and stretched.
+
 The **Text Block** generator (Resolume's) draws lines of text over a clear background, so what is below shows through. The
 `xhape-text` crate does it in pure Rust: `fontdb` finds the system's fonts, `harfrust` (HarfBuzz's own port) shapes each line
 (GPOS and `kern` kerning, ligatures, marks; ligatures are off while `tracking` is not 0) and `skrifa` reads the outlines of the

@@ -37,6 +37,7 @@ mod letters;
 mod memory;
 mod pipelines;
 mod projection;
+mod shapes;
 mod shared;
 mod silhouette;
 mod smooth;
@@ -274,6 +275,7 @@ pub struct Screen {
     /// What draws lines along slices, made by the first picture of them.
     strokes: Option<strokes::Drawer>,
     letters: Option<letters::Drawer>,
+    shapes: Option<shapes::Drawer>,
     /// The decoder textures this screen reads pictures from (see [`shared`]).
     shared: shared::Shared,
     /// The texture of each layer, from the bottom.
@@ -972,6 +974,7 @@ impl Screen {
             ycocg: None,
             strokes: None,
             letters: None,
+            shapes: None,
             shared: Default::default(),
             pictures: (0..MAX_DRAW_SLOTS).map(|_| None).collect(),
             idle: Default::default(),
@@ -1792,6 +1795,19 @@ impl Screen {
                 return true;
             }
         }
+        if let Pixels::Shapes(shapes) = picture.pixels {
+            let view = uploaded.texture.create_view(&Default::default());
+            self.stats.uploads += 1;
+            self.stats.upload_bytes += self
+                .shapes
+                .get_or_insert_with(|| shapes::Drawer::new(&self.device))
+                .draw((&self.device, &self.queue), encoder, slot, &view, shapes);
+            self.pictures[slot] = Some(Uploaded {
+                id: picture.id,
+                ..uploaded
+            });
+            return true;
+        }
         // Scaled YCoCg blocks the GPU converts into the texture.
         if let (Pixels::Ycocg(blocks) | Pixels::YcocgAlpha(blocks), true) = (
             picture.pixels,
@@ -1870,7 +1886,7 @@ impl Screen {
         } else {
             (
                 block.unwrap_or(wgpu::TextureFormat::Rgba8UnormSrgb),
-                // An RGBA texture is also drawn into, when its picture is YUV, YCoCg, strokes or letters (see [`yuv`]).
+                // An RGBA texture is also drawn into, when its picture is YUV, YCoCg or what to draw (see [`yuv`]).
                 if block.is_none() {
                     U::TEXTURE_BINDING | U::COPY_DST | U::RENDER_ATTACHMENT
                 } else {
