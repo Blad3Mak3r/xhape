@@ -77,6 +77,7 @@ impl Decoder {
         };
         let format = YuvFormat {
             wide: false,
+            every_row: false,
             // Browsers say nothing of BT.601, whatever the size.
             matrix: match picture.color_space() {
                 Space::BT709 => YuvMatrix::Bt709,

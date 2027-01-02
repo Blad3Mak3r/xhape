@@ -223,6 +223,7 @@ struct Fake(Option<std::sync::Arc<[u8]>>);
 
 const FAKE: xhape_core::YuvFormat = xhape_core::YuvFormat {
     wide: false,
+    every_row: false,
     matrix: xhape_core::YuvMatrix::Bt709,
     range: xhape_core::YuvRange::Full,
 };

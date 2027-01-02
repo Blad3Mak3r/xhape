@@ -136,6 +136,7 @@ mod tests {
     fn draw(screen: &mut Screen, layers: u64) {
         let format = YuvFormat {
             wide: false,
+            every_row: false,
             matrix: YuvMatrix::Bt709,
             range: YuvRange::Limited,
         };

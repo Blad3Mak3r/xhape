@@ -17,6 +17,7 @@ use ffmpeg_next::{Rational, codec, decoder, frame};
 use thiserror::Error;
 use xhape_core::shapes::Shapes;
 use xhape_core::strokes::Strokes;
+use xhape_core::zeroed;
 use xhape_text::Lettering;
 
 use crate::mapping::Rate;
@@ -1062,6 +1063,7 @@ fn yuv_format(
     };
     xhape_core::YuvFormat {
         wide,
+        every_row: false,
         matrix,
         range: if range == Range::JPEG {
             YuvRange::Full
@@ -1080,7 +1082,7 @@ pub(crate) fn pack_semi_planar(
     wide: bool,
 ) -> Arc<[u8]> {
     let sample = if wide { 2 } else { 1 };
-    let (cw, ch) = xhape_core::chroma_size(width, height);
+    let (cw, ch) = (width.div_ceil(2), height.div_ceil(2));
     let (luma, chroma) = (width as usize * sample, cw as usize * 2 * sample);
     let mut packed = zeroed(luma * height as usize + chroma * ch as usize);
     if let Some(bytes) = Arc::get_mut(&mut packed) {
@@ -1180,12 +1182,6 @@ fn pack_into(out: &mut [u8], data: &[u8], stride: usize, row: usize) {
     for (y, line) in out.chunks_exact_mut(row).enumerate() {
         line.copy_from_slice(&data[y * stride..y * stride + row]);
     }
-}
-
-/// A zeroed shared slice, filled in place before anyone else holds it.
-fn zeroed(len: usize) -> Arc<[u8]> {
-    // SAFETY: zero is a valid `u8`.
-    unsafe { Arc::<[u8]>::new_zeroed_slice(len).assume_init() }
 }
 
 /// A decoder for a stream of `parameters`, on the GPU when `accelerate` and this computer has a
@@ -1516,6 +1512,7 @@ mod tests {
                 3,
                 xhape_core::YuvFormat {
                     wide: false,
+                    every_row: false,
                     matrix: xhape_core::YuvMatrix::Bt709,
                     range: xhape_core::YuvRange::Limited
                 }

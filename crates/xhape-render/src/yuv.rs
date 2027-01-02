@@ -1,5 +1,5 @@
-//! Pictures kept as luma and chroma planes (NV12, P010), which a GPU decoder hands over at half
-//! the size of RGBA: the planes are uploaded as they are and one pass turns them into the picture's
+//! Pictures kept as luma and chroma planes (NV12, P010, NV16), which a GPU decoder or a live input
+//! hands over at half the size of RGBA: the planes are uploaded as they are and one pass turns them into the picture's
 //! RGBA texture, so everything after it treats them like any other picture.
 
 use xhape_core::YuvFormat;
@@ -10,7 +10,7 @@ const TARGET: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8UnormSrgb;
 /// A picture's planes on the GPU, and what reads them.
 struct Planes {
     size: (u32, u32),
-    wide: bool,
+    format: YuvFormat,
     luma: wgpu::Texture,
     chroma: wgpu::Texture,
     /// The matrix and levels of this picture alone, so conversions recorded in one encoder do not
@@ -23,7 +23,7 @@ pub(super) struct Converter {
     pipeline: wgpu::RenderPipeline,
     layout: wgpu::BindGroupLayout,
     sampler: wgpu::Sampler,
-    /// The planes of each layer, kept while its size and sample width stay.
+    /// The planes of each layer, kept while its size and format stay.
     planes: Vec<Option<Planes>>,
 }
 
@@ -113,8 +113,8 @@ impl Converter {
         }
     }
 
-    fn make_planes(&self, device: &wgpu::Device, size: (u32, u32), wide: bool) -> Planes {
-        let (cw, ch) = xhape_core::chroma_size(size.0, size.1);
+    fn make_planes(&self, device: &wgpu::Device, size: (u32, u32), format: YuvFormat) -> Planes {
+        let (cw, ch) = format.chroma_size(size.0, size.1);
         let plane = |label, width, height, format| {
             device.create_texture(&wgpu::TextureDescriptor {
                 label: Some(label),
@@ -131,7 +131,7 @@ impl Converter {
                 view_formats: &[],
             })
         };
-        let (luma_format, chroma_format) = if wide {
+        let (luma_format, chroma_format) = if format.wide {
             (
                 wgpu::TextureFormat::R16Unorm,
                 wgpu::TextureFormat::Rg16Unorm,
@@ -175,7 +175,7 @@ impl Converter {
         });
         Planes {
             size,
-            wide,
+            format,
             luma,
             chroma,
             params,
@@ -212,11 +212,11 @@ impl Converter {
             self.planes.resize_with(slot + 1, || None);
         }
         let planes = match self.planes[slot].take() {
-            Some(planes) if planes.size == size && planes.wide == format.wide => planes,
-            _ => self.make_planes(device, size, format.wide),
+            Some(planes) if planes.size == size && planes.format == format => planes,
+            _ => self.make_planes(device, size, format),
         };
         let sample = if format.wide { 2 } else { 1 };
-        let (cw, ch) = xhape_core::chroma_size(size.0, size.1);
+        let (cw, ch) = format.chroma_size(size.0, size.1);
         let luma_len = size.0 as usize * size.1 as usize * sample;
         let write = |texture: &wgpu::Texture, bytes: &[u8], (w, h): (u32, u32), texel: u32| {
             queue.write_texture(
@@ -242,7 +242,7 @@ impl Converter {
         let texel = sample as u32;
         write(&planes.luma, &data[..luma_len], size, texel);
         write(&planes.chroma, &data[luma_len..], (cw, ch), texel * 2);
-        queue.write_buffer(&planes.params, 0, &params(format, (cw, ch)));
+        queue.write_buffer(&planes.params, 0, &params(format, size));
         self.draw(encoder, target, &planes.group);
         self.planes[slot] = Some(planes);
     }
@@ -264,11 +264,7 @@ impl Converter {
             usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
-        queue.write_buffer(
-            &params_buffer,
-            0,
-            &params(format, xhape_core::chroma_size(size.0, size.1)),
-        );
+        queue.write_buffer(&params_buffer, 0, &params(format, size));
         let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("yuv"),
             layout: &self.layout,
@@ -319,13 +315,25 @@ impl Converter {
     }
 }
 
-/// The shader's parameters for a picture whose chroma plane is `chroma` samples wide and high: its
-/// matrix and levels, and the chroma area it reads, which a texture larger than the picture exceeds.
-fn params(format: YuvFormat, (cw, ch): (u32, u32)) -> Vec<u8> {
+/// The shader's parameters for a picture of `width` x `height`: its matrix and levels, and the chroma
+/// area it reads, which a texture larger than the picture exceeds.
+fn params(format: YuvFormat, (width, height): (u32, u32)) -> Vec<u8> {
+    let (cw, ch) = format.chroma_size(width, height);
     let [rv, gu, gv, bu] = format.matrix.factors();
     let [scale, y_offset, y_span, c_centre, c_span] = format.levels();
     let numbers = [
-        rv, gu, gv, bu, scale, y_offset, y_span, c_centre, c_span, cw as f32, ch as f32, 0.0,
+        rv,
+        gu,
+        gv,
+        bu,
+        scale,
+        y_offset,
+        y_span,
+        c_centre,
+        c_span,
+        cw as f32,
+        ch as f32,
+        format.chroma_rows(),
     ];
     numbers.iter().flat_map(|n| n.to_ne_bytes()).collect()
 }
@@ -338,13 +346,14 @@ mod tests {
     fn the_params_should_end_with_the_chroma_area_the_shader_reads() {
         let format = YuvFormat {
             wide: false,
+            every_row: false,
             matrix: xhape_core::YuvMatrix::Bt709,
             range: xhape_core::YuvRange::Limited,
         };
-        let bytes = params(format, (960, 540));
+        let bytes = params(format, (1920, 1080));
         assert_eq!(bytes.len(), 48);
         let float = |n: usize| f32::from_ne_bytes(bytes[n * 4..n * 4 + 4].try_into().unwrap());
-        assert_eq!((float(9), float(10), float(11)), (960.0, 540.0, 0.0));
+        assert_eq!((float(9), float(10), float(11)), (960.0, 540.0, 0.5));
         assert_eq!(float(8), format.levels()[4]);
     }
 }

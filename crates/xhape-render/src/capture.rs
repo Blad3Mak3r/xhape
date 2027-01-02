@@ -859,16 +859,18 @@ mod tests {
         };
         use xhape_core::{YuvFormat, YuvMatrix, YuvRange};
         let (width, height) = (6u32, 4u32);
-        for (id, (wide, matrix, range)) in [
-            (false, YuvMatrix::Bt709, YuvRange::Limited),
-            (false, YuvMatrix::Bt601, YuvRange::Full),
-            (true, YuvMatrix::Bt2020, YuvRange::Limited),
+        for (id, (wide, every_row, matrix, range)) in [
+            (false, false, YuvMatrix::Bt709, YuvRange::Limited),
+            (false, false, YuvMatrix::Bt601, YuvRange::Full),
+            (true, false, YuvMatrix::Bt2020, YuvRange::Limited),
+            (false, true, YuvMatrix::Bt601, YuvRange::Limited),
         ]
         .into_iter()
         .enumerate()
         {
             let format = YuvFormat {
                 wide,
+                every_row,
                 matrix,
                 range,
             };
@@ -1059,11 +1061,13 @@ mod tests {
         let formats = [
             YuvFormat {
                 wide: false,
+                every_row: false,
                 matrix: YuvMatrix::Bt709,
                 range: YuvRange::Limited,
             },
             YuvFormat {
                 wide: false,
+                every_row: false,
                 matrix: YuvMatrix::Bt601,
                 range: YuvRange::Full,
             },
