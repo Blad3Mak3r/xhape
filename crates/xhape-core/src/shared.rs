@@ -2,13 +2,13 @@
 
 use std::sync::Arc;
 
-use crate::Yuv420;
+use crate::YuvFormat;
 
 /// How the pixels of a [`SharedPicture`] are kept.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SharedFormat {
     /// NV12 or P010 planes, as a decoder leaves them.
-    Yuv(Yuv420),
+    Yuv(YuvFormat),
     /// 8-bit sRGB colours with their alpha, in a texture of an sRGB format.
     Rgba,
     Bgra,
@@ -52,14 +52,14 @@ pub trait SharedPicture: std::fmt::Debug + Send + Sync {
     fn format(&self) -> SharedFormat;
 
     /// The picture copied to memory, made on the first call, for what cannot open the texture: its
-    /// planes (see [`crate::yuv420_len`]) or packed RGBA. `None` when the copy fails.
+    /// planes (see [`crate::yuv_len`]) or packed RGBA. `None` when the copy fails.
     fn planes(&self) -> Option<Arc<[u8]>>;
 
     /// The picture of `width * height` pixels as packed RGBA, black when it cannot be copied.
     fn rgba_into(&self, width: u32, height: u32, out: &mut Vec<u8>) {
         match (self.planes(), self.format()) {
             (Some(planes), SharedFormat::Yuv(format)) => {
-                crate::yuv420_to_rgba_into(&planes, width, height, format, out);
+                crate::yuv_to_rgba_into(&planes, width, height, format, out);
             }
             (Some(rgba), _) => {
                 out.clear();

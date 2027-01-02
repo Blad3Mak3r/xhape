@@ -30,11 +30,13 @@ const fn four_cc(code: &[u8; 4]) -> u32 {
 
 pub const RGBA: u32 = four_cc(b"RGBA");
 pub const RGBX: u32 = four_cc(b"RGBX");
+pub const UYVY: u32 = four_cc(b"UYVY");
 
 pub const FRAME_VIDEO: c_int = 1;
 pub const FRAME_ERROR: c_int = 4;
 pub const PROGRESSIVE: c_int = 1;
-pub const COLOR_RGBX_RGBA: c_int = 2;
+/// Luma and chroma, as they travel, for a source with no transparency, and RGBA for one with it.
+pub const COLOR_UYVY_RGBA: c_int = 3;
 pub const BANDWIDTH_HIGHEST: c_int = 100;
 /// The small preview a source makes of its picture.
 pub const BANDWIDTH_LOWEST: c_int = 0;

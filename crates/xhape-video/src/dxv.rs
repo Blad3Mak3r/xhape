@@ -7,6 +7,8 @@
 
 use std::sync::Arc;
 
+use xhape_core::zeroed;
+
 use crate::decode::{Texture, VideoError};
 
 /// The tags of the new header, a FourCC read as a little endian number.
@@ -210,12 +212,6 @@ impl Operations {
         }
         Ok(op)
     }
-}
-
-/// A zeroed shared slice, filled in place so it is never copied into its final home.
-fn zeroed(len: usize) -> Arc<[u8]> {
-    // SAFETY: zero is a valid `u8`.
-    unsafe { Arc::<[u8]>::new_zeroed_slice(len).assume_init() }
 }
 
 /// The bytes of a slice nobody else holds yet.

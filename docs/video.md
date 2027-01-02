@@ -30,6 +30,17 @@ FFmpeg's **libavdevice** (`dshow` on Windows, `avfoundation` on macOS, `v4l2` on
 ship `avdevice` and the `avfilter` it needs. The deck (`VideoDeck`) opens a capture for each device a playing Live input clip names and
 closes it when none does. See [Live input](vj-generators.md#live-input-liveinput).
 
+What a live input gives goes to the GPU as it comes, and `xhape-render/src/yuv.rs` turns it into colour: luma and chroma with
+half the rows (NV12) or all of them (NV16, what most cameras, capture cards and NDI send). On the capture thread the samples
+are only set apart, without RGBA, and the thread that draws copies nothing. swscale is left for what is larger than the
+composition, which it shrinks as planes, for more than 8 bits a sample, and for the devices that give RGB, whose pictures go
+as RGBA. The matrix and the range are the ones the device declares, and BT.601 when it says nothing.
+
+**People only** (`xhape-cutout`) needs the picture on the CPU just to shrink it to about 512 x 288, where the model finds the
+people and the background is blurred. What comes out is the whole picture, as it came, and that small one
+(`xhape_core::people::OnlyPeople`); the GPU puts them together at full size (`xhape-render/src/people.rs`), and
+`OnlyPeople::rgba_into` does the same sums on the CPU for what has no GPU.
+
 The cameras of the web remote are the work of `xhape-camera` (`crates/xhape-camera/`): it answers the WebRTC offer of a
 browser with [`str0m`](https://crates.io/crates/str0m), receives H.264 or VP8 on a UDP port of its own for each camera, and
 decodes it with FFmpeg while a clip wants it. It keeps only the newest picture. For the least delay, decoding has a thread of

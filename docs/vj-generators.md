@@ -609,6 +609,7 @@ their camera and, on Windows, [Spout sources](#spout-sources) of other programs 
   shown at 1080p; a 1080p card is never enlarged). The picture follows the device, not the grid's clock, so it is
   live and the clip has no length: it plays until something replaces it, shows no countdown, and has no Duration,
   At the end, region, speed, direction, tempo or cues (the inspector leaves them out).
+- The colours are read as the device says they are (BT.601, BT.709 or BT.2020), and as BT.601 when it does not say.
 - The first time, macOS asks to let Xhape use the camera; allow it in System Settings > Privacy & Security > Camera if it
   was refused. Windows lists DirectShow devices, macOS AVFoundation ones and Linux Video4Linux ones (`/dev/video*`).
 - It has no numbers to modulate.

@@ -35,6 +35,7 @@ pub use graph_effects::GraphEffects;
 mod geometry;
 mod letters;
 mod memory;
+mod people;
 mod pipelines;
 mod projection;
 mod shapes;
@@ -274,6 +275,7 @@ pub struct Screen {
     ycocg: Option<ycocg::Converter>,
     /// What draws lines along slices, made by the first picture of them.
     strokes: Option<strokes::Drawer>,
+    people: Option<people::Joiner>,
     letters: Option<letters::Drawer>,
     shapes: Option<shapes::Drawer>,
     /// The decoder textures this screen reads pictures from (see [`shared`]).
@@ -973,6 +975,7 @@ impl Screen {
             yuv: None,
             ycocg: None,
             strokes: None,
+            people: None,
             letters: None,
             shapes: None,
             shared: Default::default(),
@@ -1674,6 +1677,9 @@ impl Screen {
         {
             return true;
         }
+        if let Pixels::People(people) = picture.pixels {
+            return self.upload_people(slot, picture, people, encoder);
+        }
         let size = wgpu::Extent3d {
             width: picture.width,
             height: picture.height,
@@ -1866,6 +1872,50 @@ impl Screen {
         self.pictures[slot] = Some(Uploaded {
             id: picture.id,
             ..uploaded
+        });
+        true
+    }
+
+    /// [`Self::upload_picture`] of the `people` of a live picture: the whole picture goes to a texture as any other, and
+    /// they are put together in a second one. The two take turns, so nothing is made while the size stays.
+    fn upload_people(
+        &mut self,
+        slot: usize,
+        picture: Picture<'_>,
+        people: &xhape_core::people::OnlyPeople,
+        encoder: &mut wgpu::CommandEncoder,
+    ) -> bool {
+        let pixels = match people.yuv {
+            Some(format) => Pixels::Yuv(&people.data, format),
+            None => Pixels::Rgba(&people.data),
+        };
+        if !self.upload_picture(slot, Picture { pixels, ..picture }, encoder) {
+            return false;
+        }
+        let Some(whole) = self.pictures[slot].take() else {
+            return false;
+        };
+        let joiner = self
+            .people
+            .get_or_insert_with(|| people::Joiner::new(&self.device));
+        let other = joiner.take(slot).filter(|other| {
+            (other.width, other.height, other.nearest) == (whole.width, whole.height, whole.nearest)
+        });
+        let other = other.unwrap_or_else(|| {
+            self.picture_texture(whole.texture.size(), whole.nearest, None, None)
+        });
+        if let Some(joiner) = &mut self.people {
+            self.stats.upload_bytes += joiner.join(
+                (&self.device, &self.queue),
+                encoder,
+                slot,
+                (whole, &other.view),
+                people,
+            );
+        }
+        self.pictures[slot] = Some(Uploaded {
+            id: picture.id,
+            ..other
         });
         true
     }

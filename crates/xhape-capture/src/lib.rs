@@ -24,6 +24,7 @@ use ffmpeg_next::media::Type;
 use ffmpeg_next::software::scaling::{Context as Scaler, Flags};
 use ffmpeg_next::{Dictionary, Format};
 use ffmpeg_next::{device, ffi, frame};
+use xhape_core::{YuvFormat, YuvRange};
 
 pub use packets::{Codec, Decoder, Planes};
 
@@ -124,14 +125,17 @@ pub struct Device {
     pub label: String,
 }
 
-/// One live picture, packed RGBA (rows without padding).
+/// One live picture, rows without padding.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Frame {
     /// Counts up with each picture, so a caller can tell a new one from the one it has.
     pub index: u64,
     pub width: u32,
     pub height: u32,
-    pub rgba: Vec<u8>,
+    pub data: Arc<[u8]>,
+    /// How `data` is read when it is planes of luma and chroma (see [`xhape_core::yuv_len`]), which the GPU takes as they
+    /// are; `None` when it is packed RGBA.
+    pub yuv: Option<YuvFormat>,
 }
 
 /// Whether a device is open, and why not.
@@ -442,7 +446,7 @@ fn read(
         }
         while decoder.receive_frame(&mut decoded).is_ok() {
             // The count never goes back, not even when the device is opened again.
-            if let Some(picture) = rgba(
+            if let Some(picture) = made(
                 &decoded,
                 &mut scaler,
                 stats.frames.load(Ordering::Relaxed),
@@ -470,8 +474,9 @@ fn open(device: &str, request: Request) -> Result<format::context::Input, ffmpeg
     }
 }
 
-/// `picture` as packed RGBA, scaled to fit inside `fit` (see [`Shared::fit`]).
-fn rgba(
+/// `picture` as a [`Frame`], scaled to fit inside `fit` (see [`Shared::fit`]). Only what does not fit, or the GPU does
+/// not take, is converted.
+fn made(
     picture: &frame::Video,
     scaler: &mut Option<Scaler>,
     index: u64,
@@ -482,12 +487,39 @@ fn rgba(
         return None;
     }
     let (width, height) = fitted((source_w, source_h), ((fit >> 32) as u32, fit as u32));
+    if (width, height) == (source_w, source_h)
+        && let Some((data, format)) = packets::planes(picture)
+    {
+        return Some(Frame {
+            index,
+            width,
+            height,
+            data,
+            yuv: Some(format),
+        });
+    }
+    let yuv = packets::yuv_format(picture).map(|format| YuvFormat {
+        // Scaled, they leave room at both ends.
+        range: if packets::spans_all(picture.format()) {
+            YuvRange::Limited
+        } else {
+            format.range
+        },
+        ..format
+    });
+    let wanted = match yuv {
+        // Interleaving the chroma after takes half the time swscale needs for it.
+        Some(format) if format.every_row => Pixel::YUV422P,
+        Some(_) => Pixel::YUV420P,
+        None => Pixel::RGBA,
+    };
     let scaler = match scaler {
         Some(s)
             if s.input().width == source_w
                 && s.input().height == source_h
                 && s.input().format == picture.format()
-                && (s.output().width, s.output().height) == (width, height) =>
+                && (s.output().width, s.output().height) == (width, height)
+                && s.output().format == wanted =>
         {
             s
         }
@@ -496,7 +528,7 @@ fn rgba(
                 picture.format(),
                 source_w,
                 source_h,
-                Pixel::RGBA,
+                wanted,
                 width,
                 height,
                 Flags::BILINEAR,
@@ -506,18 +538,23 @@ fn rgba(
     };
     let mut out = frame::Video::empty();
     scaler.run(picture, &mut out).ok()?;
-    let row = width as usize * 4;
-    let stride = out.stride(0);
-    let data = out.data(0);
-    let mut packed = Vec::with_capacity(row * height as usize);
-    for y in 0..height as usize {
-        packed.extend_from_slice(data.get(y * stride..y * stride + row)?);
-    }
+    let data = match yuv {
+        Some(_) => packets::planes(&out)?.0,
+        None => {
+            let mut data = xhape_core::zeroed(width as usize * height as usize * 4);
+            let rows = Arc::get_mut(&mut data)?.chunks_exact_mut(width as usize * 4);
+            for (to, from) in rows.zip(out.data(0).chunks(out.stride(0))) {
+                to.copy_from_slice(from.get(..to.len())?);
+            }
+            data
+        }
+    };
     Some(Frame {
         index,
         width,
         height,
-        rgba: packed,
+        data,
+        yuv,
     })
 }
 
@@ -583,5 +620,78 @@ mod tests {
         assert_eq!(fitted((4000, 1000), hd), (1920, 480));
         // No composition size leaves it alone.
         assert_eq!(fitted((3840, 2160), (0, 0)), (3840, 2160));
+    }
+
+    /// Four flat bands of colour, 64 x 32 pixels in all, as a device gives them in `format`.
+    fn bands(format: Pixel) -> frame::Video {
+        let mut rgba = frame::Video::new(Pixel::RGBA, 64, 32);
+        let stride = rgba.stride(0);
+        for row in rgba.data_mut(0).chunks_mut(stride) {
+            for (x, pixel) in row.as_chunks_mut().0.iter_mut().take(64).enumerate() {
+                *pixel = BANDS[x / 16];
+            }
+        }
+        let flags = Flags::BILINEAR | Flags::ACCURATE_RND;
+        let mut scaler = Scaler::get(Pixel::RGBA, 64, 32, format, 64, 32, flags).unwrap();
+        let mut picture = frame::Video::empty();
+        scaler.run(&rgba, &mut picture).unwrap();
+        picture
+    }
+
+    const BANDS: [[u8; 4]; 4] = [
+        [230, 30, 40, 255],
+        [20, 200, 60, 255],
+        [30, 60, 220, 255],
+        [128, 128, 128, 255],
+    ];
+
+    #[test]
+    fn the_colours_of_a_device_should_be_kept_whatever_its_format_and_size() {
+        for (format, yuv, direct) in [
+            (Pixel::YUYV422, true, true),
+            (Pixel::UYVY422, true, true),
+            (Pixel::NV12, true, true),
+            (Pixel::NV16, true, true),
+            (Pixel::YUV420P, true, true),
+            (Pixel::YUV422P, true, true),
+            (Pixel::YUVJ420P, true, true),
+            (Pixel::YUVJ422P, true, true),
+            (Pixel::P010LE, true, false),
+            (Pixel::YUV422P10LE, true, false),
+            (Pixel::YUVJ444P, true, false),
+            (Pixel::BGR24, false, false),
+            (Pixel::BGRA, false, false),
+        ] {
+            let picture = bands(format);
+            assert_eq!(packets::planes(&picture).is_some(), direct, "{format:?}");
+            let mut scaler = None;
+            for (fit, size) in [((0, 0), (64u32, 32u32)), ((32, 32), (32, 16))] {
+                let fit = (fit.0 << 32) | fit.1;
+                let got = made(&picture, &mut scaler, 3, fit).unwrap();
+                assert_eq!((got.index, got.width, got.height), (3, size.0, size.1));
+                assert_eq!(got.yuv.is_some(), yuv, "{format:?}");
+                let rgba = match got.yuv {
+                    Some(yuv) => xhape_core::yuv_to_rgba(&got.data, size.0, size.1, yuv),
+                    None => got.data.to_vec(),
+                };
+                assert_eq!(rgba.len(), (size.0 * size.1 * 4) as usize);
+                let row = &rgba.as_chunks::<4>().0[(size.0 * (size.1 - 1)) as usize..];
+                for (band, want) in BANDS.iter().enumerate() {
+                    let got = row[(size.0 as usize / 8) * (band * 2 + 1)];
+                    let near = got.iter().zip(want).all(|(a, b)| a.abs_diff(*b) <= 4);
+                    assert!(near, "{format:?} {size:?}: {got:?} for {want:?}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn the_colours_a_device_declares_should_be_heeded() {
+        let mut picture = bands(Pixel::UYVY422);
+        picture.set_color_space(ffmpeg_next::color::Space::BT709);
+        picture.set_color_range(ffmpeg_next::color::Range::JPEG);
+        let yuv = made(&picture, &mut None, 0, 0).unwrap().yuv.unwrap();
+        assert_eq!(yuv.matrix, xhape_core::YuvMatrix::Bt709);
+        assert_eq!(yuv.range, YuvRange::Full);
     }
 }

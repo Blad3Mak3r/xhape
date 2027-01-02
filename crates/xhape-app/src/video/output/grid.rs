@@ -889,6 +889,7 @@ fn frame_pixels(frame: &xhape_video::Frame) -> Pixels<'_> {
         Some(Drawing::Strokes(strokes)) => return Pixels::Strokes(strokes),
         Some(Drawing::Letters(letters)) => return Pixels::Letters(letters),
         Some(Drawing::Shapes(shapes)) => return Pixels::Shapes(shapes),
+        Some(Drawing::People(people)) => return Pixels::People(people),
         None => {}
     }
     match &frame.texture {

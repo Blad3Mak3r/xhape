@@ -1,7 +1,7 @@
-// Semi-planar 4:2:0 (NV12, P010) to RGB, drawn into a picture's texture the size of the picture, so
+// Semi-planar luma and chroma (NV12, P010, NV16) to RGB, drawn into a picture's texture the size of the picture, so
 // every other pass reads it like any RGBA picture. The picture's texture is sRGB: the conversion
 // gives the encoded values, so they are turned to light here for the texture to encode them back, and
-// the bytes are the ones the CPU conversion (`xhape_core::yuv420_to_rgba`) gives.
+// the bytes are the ones the CPU conversion (`xhape_core::yuv_to_rgba`) gives.
 
 struct Params {
     // Factors of the matrix: red from Cr, green from Cb, green from Cr, blue from Cb.
@@ -9,7 +9,7 @@ struct Params {
     // What a sample of 1.0 is in the picture's units, the luma offset and span, the chroma centre.
     levels: vec4f,
     // The chroma span, then the size of the picture's chroma plane: a texture can be larger than the
-    // picture (decoders align it), and its padding is not read.
+    // picture (decoders align it), and its padding is not read. Last, its rows for each one of luma.
     chroma: vec4f,
 };
 
@@ -29,9 +29,9 @@ fn vs(@builtin(vertex_index) i: u32) -> @builtin(position) vec4f {
 fn fs(@builtin(position) pos: vec4f) -> @location(0) vec4f {
     let at = vec2i(pos.xy);
     let y = (textureLoad(luma, at, 0).r * params.levels.x - params.levels.y) / params.levels.z;
-    // Chroma is sited on the even luma columns and between two luma rows (MPEG-2), and read with
-    // bilinear weights; `xhape_core::yuv420_to_rgba` does the same.
-    let site = vec2f(f32(at.x) * 0.5, (f32(at.y) - 0.5) * 0.5) + 0.5;
+    // Chroma is sited on the even luma columns and, with half the rows, between two luma rows
+    // (MPEG-2), and read with bilinear weights; `xhape_core::yuv_to_rgba` does the same.
+    let site = vec2f(f32(at.x) * 0.5 + 0.5, pos.y * params.chroma.w);
     let uv = clamp(site, vec2f(0.5), params.chroma.yz - 0.5) / vec2f(textureDimensions(chroma));
     let c = (textureSampleLevel(chroma, chroma_sampler, uv, 0.0).rg * params.levels.x - params.levels.w)
         / params.chroma.x;

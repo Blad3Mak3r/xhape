@@ -15,8 +15,10 @@ use ffmpeg_next::util::error::EAGAIN;
 use ffmpeg_next::util::frame::side_data::Type as SideData;
 use ffmpeg_next::{Rational, codec, decoder, frame};
 use thiserror::Error;
+use xhape_core::people::OnlyPeople;
 use xhape_core::shapes::Shapes;
 use xhape_core::strokes::Strokes;
+use xhape_core::zeroed;
 use xhape_text::Lettering;
 
 use crate::mapping::Rate;
@@ -222,8 +224,8 @@ pub enum Texture {
     /// [`Texture::Ycocg`] followed by a BC4 texture with the alpha, 8 bytes a block (HAP Q Alpha).
     YcocgAlpha,
     /// NV12 or P010, opaque: the luma plane then the interleaved chroma plane, rows without
-    /// padding (see [`xhape_core::yuv420_len`]), and how the GPU turns them into colour.
-    Yuv(xhape_core::Yuv420),
+    /// padding (see [`xhape_core::yuv_len`]), and how the GPU turns them into colour.
+    Yuv(xhape_core::YuvFormat),
 }
 
 impl Texture {
@@ -240,7 +242,7 @@ impl Texture {
             Self::Bc7 => xhape_core::bc7_len(width, height),
             Self::Ycocg => xhape_core::ycocg_len(width, height, false),
             Self::YcocgAlpha => xhape_core::ycocg_len(width, height, true),
-            Self::Yuv(format) => xhape_core::yuv420_len(width, height, format),
+            Self::Yuv(format) => xhape_core::yuv_len(width, height, format),
         }
     }
 }
@@ -253,6 +255,7 @@ pub enum Drawing {
     Letters(Arc<Lettering>),
     /// Bars, lines and particles.
     Shapes(Arc<Shapes>),
+    People(Arc<OnlyPeople>),
 }
 
 /// One decoded picture, packed RGBA (4 bytes a pixel, rows without padding), or a texture (BC1, BC3
@@ -294,6 +297,7 @@ impl Frame {
                 shapes.rgba_into(self.width, self.height, &mut out);
                 return Cow::Owned(out);
             }
+            Some(Drawing::People(people)) => return people.rgba(),
             None => {}
         }
         match &self.texture {
@@ -312,7 +316,7 @@ impl Frame {
                 xhape_core::ycocg_to_rgba_into(blocks, self.width, self.height, alpha, &mut out);
                 Cow::Owned(out)
             }
-            Some((Texture::Yuv(format), planes)) => Cow::Owned(xhape_core::yuv420_to_rgba(
+            Some((Texture::Yuv(format), planes)) => Cow::Owned(xhape_core::yuv_to_rgba(
                 planes,
                 self.width,
                 self.height,
@@ -1050,7 +1054,7 @@ fn yuv_format(
     range: ffmpeg_next::color::Range,
     height: u32,
     wide: bool,
-) -> xhape_core::Yuv420 {
+) -> xhape_core::YuvFormat {
     use ffmpeg_next::color::{Range, Space};
     use xhape_core::{YuvMatrix, YuvRange};
     let matrix = match space {
@@ -1060,8 +1064,9 @@ fn yuv_format(
         _ if height >= 720 => YuvMatrix::Bt709,
         _ => YuvMatrix::Bt601,
     };
-    xhape_core::Yuv420 {
+    xhape_core::YuvFormat {
         wide,
+        every_row: false,
         matrix,
         range: if range == Range::JPEG {
             YuvRange::Full
@@ -1080,7 +1085,7 @@ pub(crate) fn pack_semi_planar(
     wide: bool,
 ) -> Arc<[u8]> {
     let sample = if wide { 2 } else { 1 };
-    let (cw, ch) = xhape_core::chroma_size(width, height);
+    let (cw, ch) = (width.div_ceil(2), height.div_ceil(2));
     let (luma, chroma) = (width as usize * sample, cw as usize * 2 * sample);
     let mut packed = zeroed(luma * height as usize + chroma * ch as usize);
     if let Some(bytes) = Arc::get_mut(&mut packed) {
@@ -1180,12 +1185,6 @@ fn pack_into(out: &mut [u8], data: &[u8], stride: usize, row: usize) {
     for (y, line) in out.chunks_exact_mut(row).enumerate() {
         line.copy_from_slice(&data[y * stride..y * stride + row]);
     }
-}
-
-/// A zeroed shared slice, filled in place before anyone else holds it.
-fn zeroed(len: usize) -> Arc<[u8]> {
-    // SAFETY: zero is a valid `u8`.
-    unsafe { Arc::<[u8]>::new_zeroed_slice(len).assume_init() }
 }
 
 /// A decoder for a stream of `parameters`, on the GPU when `accelerate` and this computer has a
@@ -1511,11 +1510,12 @@ mod tests {
         );
         assert_eq!(
             packed.len(),
-            xhape_core::yuv420_len(
+            xhape_core::yuv_len(
                 3,
                 3,
-                xhape_core::Yuv420 {
+                xhape_core::YuvFormat {
                     wide: false,
+                    every_row: false,
                     matrix: xhape_core::YuvMatrix::Bt709,
                     range: xhape_core::YuvRange::Limited
                 }

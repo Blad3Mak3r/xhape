@@ -6,8 +6,8 @@ use ffmpeg_next::codec::context::Context as CodecContext;
 use ffmpeg_next::codec::{Flags as CodecFlags, Id};
 use ffmpeg_next::color::{Range, Space};
 use ffmpeg_next::format::Pixel;
-use ffmpeg_next::{Packet, decoder, frame};
-use xhape_core::{Yuv420, YuvMatrix, YuvRange};
+use ffmpeg_next::{Packet, decoder, ffi, frame};
+use xhape_core::{YuvFormat, YuvMatrix, YuvRange};
 
 /// The most pixels of a picture: 4K. What sends the packets is not trusted with the memory of this computer.
 const MAX_PIXELS: i64 = 4096 * 2304;
@@ -20,14 +20,14 @@ pub enum Codec {
 }
 
 /// A decoded picture as the GPU takes it, which spares turning it into RGBA: the luma plane and then the interleaved
-/// chroma one, rows without padding (see [`xhape_core::yuv420_len`]).
+/// chroma one, rows without padding (see [`xhape_core::yuv_len`]).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Planes {
     pub index: u64,
     pub width: u32,
     pub height: u32,
     pub data: Arc<[u8]>,
-    pub format: Yuv420,
+    pub format: YuvFormat,
 }
 
 /// Decodes the packets of one stream, each as soon as it comes.
@@ -67,51 +67,87 @@ impl Decoder {
         Ok(())
     }
 
-    /// The last picture decoded, numbered `index`; `None` before the first one, or when it is not 4:2:0 of 8 bits.
+    /// The last picture decoded, numbered `index`; `None` before the first one, or when it is of more than 8 bits.
     pub fn picture(&self, index: u64) -> Option<Planes> {
-        let picture = &self.decoded;
-        let full = match picture.format() {
-            Pixel::YUV420P => picture.color_range() == Range::JPEG,
-            Pixel::YUVJ420P => true,
-            _ => return None,
-        };
-        let format = Yuv420 {
-            wide: false,
-            // Browsers say nothing of BT.601, whatever the size.
-            matrix: match picture.color_space() {
-                Space::BT709 => YuvMatrix::Bt709,
-                Space::BT2020NCL | Space::BT2020CL => YuvMatrix::Bt2020,
-                _ => YuvMatrix::Bt601,
-            },
-            range: if full {
-                YuvRange::Full
-            } else {
-                YuvRange::Limited
-            },
-        };
-        let (width, height) = (picture.width(), picture.height());
-        let (luma, chroma) = (width as usize, width.div_ceil(2) as usize);
-        let mut data = Vec::with_capacity(xhape_core::yuv420_len(width, height, format));
-        for row in picture
-            .data(0)
-            .chunks(picture.stride(0))
-            .take(height as usize)
-        {
-            data.extend_from_slice(row.get(..luma)?);
-        }
-        let [blue, red] = [1, 2].map(|plane| picture.data(plane).chunks(picture.stride(plane)));
-        for (blue, red) in blue.zip(red).take(height.div_ceil(2) as usize) {
-            let pairs = blue.get(..chroma)?.iter().zip(red.get(..chroma)?);
-            data.extend(pairs.flat_map(|(&blue, &red)| [blue, red]));
-        }
+        let (data, format) = planes(&self.decoded)?;
         Some(Planes {
             index,
-            width,
-            height,
-            data: data.into(),
+            width: self.decoded.width(),
+            height: self.decoded.height(),
+            data,
             format,
         })
     }
+}
+
+/// How the colours of `picture` are read as 8-bit planes, `None` when they are not luma and chroma.
+pub(crate) fn yuv_format(picture: &frame::Video) -> Option<YuvFormat> {
+    // SAFETY: the descriptors are static; an unknown format has none.
+    let pixels = unsafe { ffi::av_pix_fmt_desc_get(picture.format().into()).as_ref() }?;
+    if pixels.nb_components != 3 || pixels.flags & ffi::AV_PIX_FMT_FLAG_RGB as u64 != 0 {
+        return None;
+    }
+    let full = picture.color_range() == Range::JPEG || spans_all(picture.format());
+    Some(YuvFormat {
+        wide: false,
+        every_row: pixels.log2_chroma_h == 0,
+        // Neither browsers nor most cameras say when it is BT.601, whatever the size.
+        matrix: match picture.color_space() {
+            Space::BT709 => YuvMatrix::Bt709,
+            Space::BT2020NCL | Space::BT2020CL => YuvMatrix::Bt2020,
+            _ => YuvMatrix::Bt601,
+        },
+        range: if full {
+            YuvRange::Full
+        } else {
+            YuvRange::Limited
+        },
+    })
+}
+
+/// Whether `format` is one of those whose name alone says that they use all their values.
+pub(crate) fn spans_all(format: Pixel) -> bool {
+    matches!(
+        format,
+        Pixel::YUVJ420P | Pixel::YUVJ422P | Pixel::YUVJ440P | Pixel::YUVJ444P
+    )
+}
+
+/// The samples of `picture` as the GPU takes them, and how they are read; `None` when they have to be converted.
+pub(crate) fn planes(picture: &frame::Video) -> Option<(Arc<[u8]>, YuvFormat)> {
+    let format = yuv_format(picture)?;
+    let (width, height) = (picture.width(), picture.height());
+    if matches!(picture.format(), Pixel::UYVY422 | Pixel::YUYV422) {
+        let luma_first = picture.format() == Pixel::YUYV422;
+        let (data, stride) = (picture.data(0), picture.stride(0));
+        let data = xhape_core::unpacked(data, stride, (width, height), luma_first)?;
+        return Some((data, format));
+    }
+    let apart = match picture.format() {
+        Pixel::NV12 | Pixel::NV16 => false,
+        Pixel::YUV420P | Pixel::YUVJ420P | Pixel::YUV422P | Pixel::YUVJ422P => true,
+        _ => return None,
+    };
+    let mut data = xhape_core::zeroed(xhape_core::yuv_len(width, height, format));
+    let (luma, chroma) = Arc::get_mut(&mut data)?.split_at_mut(width as usize * height as usize);
+    let rows = |plane: usize| picture.data(plane).chunks(picture.stride(plane));
+    for (to, from) in luma.chunks_exact_mut(width as usize).zip(rows(0)) {
+        to.copy_from_slice(from.get(..to.len())?);
+    }
+    let chroma = chroma.chunks_exact_mut(width.next_multiple_of(2) as usize);
+    if apart {
+        for ((to, blue), red) in chroma.zip(rows(1)).zip(rows(2)) {
+            let pairs = to.as_chunks_mut::<2>().0.iter_mut();
+            for ((pair, &blue), &red) in pairs.zip(blue).zip(red) {
+                *pair = [blue, red];
+            }
+        }
+    } else {
+        for (to, from) in chroma.zip(rows(1)) {
+            to.copy_from_slice(from.get(..to.len())?);
+        }
+    }
+    Some((data, format))
 }
 
 #[cfg(test)]
@@ -129,7 +165,7 @@ mod tests {
             decoder.decode(packet).unwrap();
             let picture = decoder.picture(7).unwrap();
             assert_eq!((picture.index, picture.width, picture.height), (7, 16, 16));
-            let rgba = xhape_core::yuv420_to_rgba(&picture.data, 16, 16, picture.format);
+            let rgba = xhape_core::yuv_to_rgba(&picture.data, 16, 16, picture.format);
             let [r, g, b, a] = rgba[..4] else {
                 panic!("a pixel")
             };

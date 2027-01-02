@@ -221,8 +221,9 @@ fn intel_gen7_should_match_only_intel_gen7() {
 #[derive(Debug)]
 struct Fake(Option<std::sync::Arc<[u8]>>);
 
-const FAKE: xhape_core::Yuv420 = xhape_core::Yuv420 {
+const FAKE: xhape_core::YuvFormat = xhape_core::YuvFormat {
     wide: false,
+    every_row: false,
     matrix: xhape_core::YuvMatrix::Bt709,
     range: xhape_core::YuvRange::Full,
 };

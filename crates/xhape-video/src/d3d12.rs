@@ -39,7 +39,7 @@ use windows::Win32::Media::MediaFoundation::{
 };
 use windows::Win32::System::Threading::WaitForSingleObject;
 use windows::core::{Interface, PCWSTR, s};
-use xhape_core::{SharedFormat, SharedPicture, Yuv420};
+use xhape_core::{SharedFormat, SharedPicture, YuvFormat};
 
 /// `AVD3D12VADeviceContext`.
 #[repr(C)]
@@ -321,7 +321,7 @@ struct Picture {
     size: (u32, u32),
     /// The whole texture's width, height and array layers.
     texture: (u32, u32, u32),
-    format: Yuv420,
+    format: YuvFormat,
     planes: OnceLock<Option<Arc<[u8]>>>,
 }
 
@@ -432,7 +432,7 @@ impl Sharer {
     pub(crate) fn share(
         &mut self,
         picture: &frame::Video,
-        format: impl FnOnce(bool) -> Yuv420,
+        format: impl FnOnce(bool) -> YuvFormat,
     ) -> Option<Arc<dyn SharedPicture>> {
         if self.broken {
             return None;

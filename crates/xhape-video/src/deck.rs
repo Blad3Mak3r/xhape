@@ -17,7 +17,7 @@ use xhape_project::vj_modulation::{Band, Sound};
 use xhape_project::{Timeline, TrackKind, VideoFit};
 use xhape_svg::Svg;
 
-use crate::decode::{Frame, Texture, VideoError};
+use crate::decode::{Drawing, Frame, Texture, VideoError};
 use crate::generate::{self, Moment, RainingText, Scene};
 use crate::grid::GridPlay;
 use crate::layers::{Cue, Layer, layers, upcoming};
@@ -390,29 +390,35 @@ impl People {
         if xhape_cutout::failure().is_some() {
             return Some(whole);
         }
-        self.cutout.offer(whole.index, behind, move || Picture {
-            index: whole.index,
-            width: whole.width,
-            height: whole.height,
-            // Read there, off the thread that draws: it may be planes, or a texture of the GPU.
-            rgba: match whole.rgba() {
-                Cow::Borrowed(_) => Arc::clone(&whole.rgba),
-                Cow::Owned(rgba) => rgba.into(),
-            },
+        self.cutout.offer(whole.index, behind, move || {
+            let (data, yuv) = match &whole.texture {
+                Some((Texture::Yuv(format), planes)) => (Arc::clone(planes), Some(*format)),
+                // Read there, off the thread that draws: it may be in a texture of the GPU.
+                _ => match whole.rgba() {
+                    Cow::Borrowed(_) => (Arc::clone(&whole.rgba), None),
+                    Cow::Owned(rgba) => (rgba.into(), None),
+                },
+            };
+            Picture {
+                width: whole.width,
+                height: whole.height,
+                data,
+                yuv,
+            }
         });
         let kept = self.frames.get(&behind);
-        if let Some(cut) = self.cutout.latest(behind)
-            && kept.map(|f| f.index) != Some(cut.index | CUT)
+        if let Some((index, cut)) = self.cutout.latest(behind)
+            && kept.map(|f| f.index) != Some(index | CUT)
         {
             let frame = Frame {
-                index: cut.index | CUT,
-                width: cut.width,
-                height: cut.height,
-                rgba: Arc::clone(&cut.rgba),
+                index: index | CUT,
+                width: cut.size.0,
+                height: cut.size.1,
+                rgba: Arc::default(),
                 texture: None,
                 shared: None,
-                drawing: None,
-                alpha: behind == Behind::Nothing,
+                alpha: !cut.background,
+                drawing: Some(Drawing::People(cut)),
             };
             self.frames.insert(behind, Arc::new(frame));
         }
@@ -458,27 +464,33 @@ impl LiveInput {
     /// The newest picture when it is not the one `shown`, by index, already.
     fn newer(&self, shown: Option<u64>) -> Option<Frame> {
         let mut shared = None;
-        let mut texture = None;
-        let (index, width, height, rgba, alpha) = match self {
+        let (index, (width, height), data, yuv, alpha) = match self {
             Self::Device(capture) => {
                 let new = capture.latest().filter(|new| shown != Some(new.index))?;
-                let rgba = Arc::from(new.rgba.as_slice());
-                (new.index, new.width, new.height, rgba, false)
+                let size = (new.width, new.height);
+                (new.index, size, Arc::clone(&new.data), new.yuv, false)
             }
             Self::Web(receiver) => {
                 let new = receiver.latest().filter(|new| shown != Some(new.index))?;
-                texture = Some((Texture::Yuv(new.format), Arc::clone(&new.data)));
-                (new.index, new.width, new.height, Arc::default(), false)
+                let size = (new.width, new.height);
+                let data = Arc::clone(&new.data);
+                (new.index, size, data, Some(new.format), false)
             }
             Self::Ndi(receiver) => {
                 let new = receiver.latest().filter(|new| shown != Some(new.index))?;
-                (new.index, new.width, new.height, new.rgba, new.alpha)
+                let size = (new.width, new.height);
+                (new.index, size, new.data, new.yuv, new.alpha)
             }
             Self::Spout(receiver) => {
                 let new = receiver.latest().filter(|new| shown != Some(new.index))?;
                 shared = new.shared;
-                (new.index, new.width, new.height, new.rgba, new.alpha)
+                let size = (new.width, new.height);
+                (new.index, size, new.rgba, None, new.alpha)
             }
+        };
+        let (rgba, texture) = match yuv {
+            Some(format) => (Arc::default(), Some((Texture::Yuv(format), data))),
+            None => (data, None),
         };
         Some(Frame {
             texture,

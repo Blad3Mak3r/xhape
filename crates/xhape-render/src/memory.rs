@@ -122,6 +122,9 @@ impl Screen {
         if let Some(shapes) = &mut self.shapes {
             shapes.release(slot);
         }
+        if let Some(people) = &mut self.people {
+            people.release(slot);
+        }
     }
 }
 
@@ -129,17 +132,18 @@ impl Screen {
 mod tests {
     use super::*;
     use crate::{Blend, Item, Picture, Pixels, Post};
-    use xhape_core::{Yuv420, YuvMatrix, YuvRange};
+    use xhape_core::{YuvFormat, YuvMatrix, YuvRange};
 
     const HD: (u32, u32) = (1920, 1080);
 
     fn draw(screen: &mut Screen, layers: u64) {
-        let format = Yuv420 {
+        let format = YuvFormat {
             wide: false,
+            every_row: false,
             matrix: YuvMatrix::Bt709,
             range: YuvRange::Limited,
         };
-        let planes = vec![90; xhape_core::yuv420_len(HD.0, HD.1, format)];
+        let planes = vec![90; xhape_core::yuv_len(HD.0, HD.1, format)];
         let items: Vec<_> = (1..=layers)
             .map(|id| {
                 Item::Picture(Picture {

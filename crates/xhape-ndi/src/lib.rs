@@ -18,6 +18,7 @@ use std::time::{Duration, Instant};
 mod ffi;
 
 use ffi::{Api, api};
+use xhape_core::{YuvFormat, YuvMatrix, YuvRange};
 
 /// The notice its licence asks for, in these words, wherever trademarks are named.
 pub const TRADEMARK: &str = "NDI® is a registered trademark of Vizrt NDI AB.";
@@ -231,14 +232,26 @@ pub fn sources() -> Vec<String> {
     names
 }
 
-/// One picture received, packed RGBA (rows without padding).
+/// How the planes of a picture are read. The runtime turns them into RGB this way whatever their size, so the colours are
+/// the ones it gives.
+const YUV: YuvFormat = YuvFormat {
+    wide: false,
+    every_row: true,
+    matrix: YuvMatrix::Bt709,
+    range: YuvRange::Limited,
+};
+
+/// One picture received, rows without padding.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Frame {
     /// Counts up with each picture, so a caller can tell a new one from the one it has.
     pub index: u64,
     pub width: u32,
     pub height: u32,
-    pub rgba: Arc<[u8]>,
+    pub data: Arc<[u8]>,
+    /// How `data` is read when it is planes of luma and chroma (see [`xhape_core::yuv_len`]), which the GPU takes as they
+    /// are; `None` when it is packed RGBA.
+    pub yuv: Option<YuvFormat>,
     /// The source sends transparency; the colours are not multiplied by it.
     pub alpha: bool,
 }
@@ -333,7 +346,7 @@ fn connect(api: &Api, (name, url): &(CString, CString), bandwidth: i32) -> ffi::
                 url.as_ptr()
             },
         },
-        color_format: ffi::COLOR_RGBX_RGBA,
+        color_format: ffi::COLOR_UYVY_RGBA,
         bandwidth,
         allow_fields: false,
         name: c"Xhape".as_ptr(),
@@ -535,12 +548,25 @@ unsafe fn packed(video: &ffi::VideoFrame, index: u64) -> Option<Frame> {
     let width = u32::try_from(video.width).ok().filter(|&w| w > 0)?;
     let height = u32::try_from(video.height).ok().filter(|&h| h > 0)?;
     let (row, stride) = (width as usize * 4, usize::try_from(video.stride).ok()?);
-    if video.data.is_null() || stride < row || !matches!(video.four_cc, ffi::RGBA | ffi::RGBX) {
+    if video.data.is_null() {
         return None;
     }
     // SAFETY: the caller's promise.
     let data = unsafe { std::slice::from_raw_parts(video.data, stride * height as usize) };
-    let rgba = if stride == row {
+    if video.four_cc == ffi::UYVY {
+        return Some(Frame {
+            index,
+            width,
+            height,
+            data: xhape_core::unpacked(data, stride, (width, height), false)?,
+            yuv: Some(YUV),
+            alpha: false,
+        });
+    }
+    if stride < row || !matches!(video.four_cc, ffi::RGBA | ffi::RGBX) {
+        return None;
+    }
+    let data = if stride == row {
         Arc::from(data)
     } else {
         let mut rows = Vec::with_capacity(row * height as usize);
@@ -553,7 +579,8 @@ unsafe fn packed(video: &ffi::VideoFrame, index: u64) -> Option<Frame> {
         index,
         width,
         height,
-        rgba,
+        data,
+        yuv: None,
         alpha: video.four_cc == ffi::RGBA,
     })
 }
@@ -764,15 +791,26 @@ mod tests {
         let video = video(&mut data, 6, ffi::RGBA);
         // SAFETY: two rows of six bytes.
         let frame = unsafe { packed(&video, 7) }.unwrap();
-        assert_eq!(&frame.rgba[..], [1, 2, 3, 4, 5, 6, 7, 8]);
+        assert_eq!(&frame.data[..], [1, 2, 3, 4, 5, 6, 7, 8]);
+        assert_eq!(frame.yuv, None);
         assert_eq!((frame.index, frame.width, frame.height), (7, 1, 2));
         assert!(frame.alpha);
     }
 
     #[test]
+    fn a_picture_of_luma_and_chroma_should_come_as_its_planes() {
+        let mut data = [1, 2, 3, 4, 0, 0, 5, 6, 7, 8, 0, 0];
+        let video = video(&mut data, 6, ffi::UYVY);
+        // SAFETY: two rows of six bytes.
+        let frame = unsafe { packed(&video, 7) }.unwrap();
+        assert_eq!(&frame.data[..], [2, 6, 1, 3, 5, 7]);
+        assert_eq!((frame.yuv, frame.alpha), (Some(YUV), false));
+    }
+
+    #[test]
     fn a_picture_in_another_format_should_be_left_out() {
         let mut data = [0; 8];
-        let video = video(&mut data, 4, u32::from_le_bytes(*b"UYVY"));
+        let video = video(&mut data, 4, u32::from_le_bytes(*b"NV12"));
         // SAFETY: two rows of four bytes.
         assert_eq!(unsafe { packed(&video, 0) }, None);
     }
@@ -883,7 +921,7 @@ mod tests {
         });
         let (whole, small) = (whole.latest().unwrap(), small.latest().unwrap());
         assert_eq!((whole.width, whole.height, whole.alpha), (1280, 720, true));
-        assert!(whole.rgba[3].abs_diff(128) <= 4 && whole.rgba[0].abs_diff(200) <= 4);
+        assert!(whole.data[3].abs_diff(128) <= 4 && whole.data[0].abs_diff(200) <= 4);
         println!(
             "preview {}x{} alpha {}",
             small.width, small.height, small.alpha
@@ -971,8 +1009,9 @@ mod tests {
         }
         let frame = finding.join().unwrap().unwrap();
         assert_eq!((frame.width, frame.height, frame.alpha), (320, 180, false));
-        for (sent, got) in [200u8, 30, 60].iter().zip(&frame.rgba[..3]) {
-            assert!(sent.abs_diff(*got) <= 4, "{:?}", &frame.rgba[..4]);
+        let rgba = xhape_core::yuv_to_rgba(&frame.data, 320, 180, frame.yuv.unwrap());
+        for (sent, got) in [200u8, 30, 60].iter().zip(&rgba[..3]) {
+            assert!(sent.abs_diff(*got) <= 4, "{:?}", &rgba[..4]);
         }
         assert_eq!((audience.receivers, audience.program), (1, true));
     }
