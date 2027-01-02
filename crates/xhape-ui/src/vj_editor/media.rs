@@ -2,6 +2,9 @@
 
 use super::*;
 
+/// How many videos are read at once. Each holds a decoder with its pictures, and a show can have hundreds.
+const READERS: usize = 3;
+
 impl VjEditor {
     /// As in the web inspector, read a video's waveform only when its transport is first shown.
     pub(super) fn load_transport_wave(&self) {
@@ -102,7 +105,7 @@ impl VjEditor {
             .collect()
     }
 
-    /// Reads, in a thread each, the videos of the show that were not yet: probing, thumbnails and the sound, as the
+    /// Reads the videos of the show that were not yet, a few at a time: probing, thumbnails and the sound, as the
     /// loading bar of their clips shows. Which are offline is found off the UI thread: a drive may not answer.
     pub(super) fn load_media(self: &Rc<Self>) {
         let ticket = self.media_ticket.get().wrapping_add(1);
@@ -123,7 +126,7 @@ impl VjEditor {
     }
 
     fn load_online(self: &Rc<Self>, offline: HashSet<String>) {
-        let todo: Vec<VideoAsset> = {
+        {
             let mut state = self.state.borrow_mut();
             let project = state.document.project();
             let videos = project.videos.clone();
@@ -132,39 +135,73 @@ impl VjEditor {
             if changed {
                 self.changed();
             }
-            let todo: Vec<VideoAsset> = videos
+            let todo: Vec<String> = videos
                 .into_iter()
-                .filter(|video| {
-                    !state.library.offline.contains(&video.id)
-                        && !state.library.ready.contains(&video.id)
-                        && !state.library.failed.contains(&video.id)
-                        && !state.loading.contains(&video.id)
+                .map(|video| video.id)
+                .filter(|id| {
+                    !state.library.offline.contains(id)
+                        && !state.library.ready.contains(id)
+                        && !state.library.failed.contains(id)
+                        && !state.loading.contains(id)
                 })
                 .collect();
-            for video in &todo {
-                state.loading.insert(video.id.clone());
-            }
+            state.loading.extend(todo.iter().cloned());
             if !todo.is_empty() {
                 let data = self.data();
                 data.set_total(data.get_total() + todo.len() as i32);
                 data.set_remaining(state.loading.len() as i32);
             }
-            todo
-        };
+            state.waiting.extend(todo);
+        }
         self.load_posters();
-        for asset in todo {
+        self.read_waiting();
+    }
+
+    /// Starts reading the videos that wait, up to [`READERS`] at once; each that ends calls this again.
+    fn read_waiting(self: &Rc<Self>) {
+        loop {
+            let asset = {
+                let mut state = self.state.borrow_mut();
+                if state.loading.len() - state.waiting.len() >= READERS {
+                    return;
+                }
+                let Some(id) = state.waiting.pop_front() else {
+                    return;
+                };
+                // As the project has it now: it may have been relinked, or removed, while it waited.
+                let asset = state
+                    .document
+                    .project()
+                    .videos
+                    .iter()
+                    .find(|v| v.id == id)
+                    .cloned();
+                if asset.is_none() {
+                    self.load_ended(&mut state, &id);
+                }
+                asset
+            };
+            let Some(asset) = asset else { continue };
             let id = asset.id.clone();
             self.background(
                 move |app| {
-                    app.video_probe(&asset).map_err(|err| err.to_string())?;
-                    let strip = app
-                        .video_thumbnails_jpeg(&asset)
-                        .ok()
-                        .and_then(|(meta, jpeg)| strip_of(&meta, &jpeg));
-                    app.vj_prepare_sound(&asset);
-                    Ok::<_, String>(strip.map(Arc::new))
+                    let read = || {
+                        app.video_probe(&asset).map_err(|err| err.to_string())?;
+                        let strip = app
+                            .video_thumbnails_jpeg(&asset)
+                            .ok()
+                            .and_then(|(meta, jpeg)| strip_of(&meta, &jpeg));
+                        app.vj_prepare_sound(&asset);
+                        Ok(strip.map(Arc::new))
+                    };
+                    // A file that breaks its decoder must give its turn to the next all the same.
+                    std::panic::catch_unwind(std::panic::AssertUnwindSafe(read))
+                        .unwrap_or_else(|_| Err("its decoder panicked".into()))
                 },
-                move |editor, read| editor.media_read(&id, read),
+                move |editor, read| {
+                    editor.media_read(&id, read);
+                    editor.read_waiting();
+                },
             );
         }
     }
@@ -224,6 +261,15 @@ impl VjEditor {
         );
     }
 
+    /// One video less to read, which the bar of the whole show tells.
+    fn load_ended(&self, state: &mut State, asset: &str) {
+        state.loading.remove(asset);
+        self.data().set_remaining(state.loading.len() as i32);
+        if state.loading.is_empty() {
+            self.data().set_total(0);
+        }
+    }
+
     /// A video was read, or could not be.
     pub(super) fn media_read(
         self: &Rc<Self>,
@@ -232,11 +278,7 @@ impl VjEditor {
     ) {
         {
             let mut state = self.state.borrow_mut();
-            state.loading.remove(asset);
-            self.data().set_remaining(state.loading.len() as i32);
-            if state.loading.is_empty() {
-                self.data().set_total(0);
-            }
+            self.load_ended(&mut state, asset);
             match read {
                 Ok(strip) => {
                     if let Some(strip) = strip {

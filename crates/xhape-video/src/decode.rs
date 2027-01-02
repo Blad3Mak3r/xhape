@@ -356,18 +356,25 @@ pub struct VideoFile {
 }
 
 impl VideoFile {
-    /// Opens the file to decode on the CPU, as probing and thumbnails do.
+    /// Opens the file to decode on the CPU, as thumbnails do.
     pub fn open(path: &Path) -> Result<Self, VideoError> {
-        Self::open_with(path, false)
+        Self::open_with(path, false, 0)
+    }
+
+    /// Opens the file to read what it is, or its first picture, with a single thread on the CPU. FFmpeg's own choice
+    /// of threads decodes a picture ahead on each, which for a 4K video takes hundreds of MiB to show one.
+    pub(crate) fn open_light(path: &Path) -> Result<Self, VideoError> {
+        Self::open_with(path, false, 1)
     }
 
     /// Opens the file to decode on the GPU when this computer has a decoder for its codec, and on
     /// the CPU otherwise; a GPU that fails later hands over to the CPU on its own.
     pub fn open_accelerated(path: &Path) -> Result<Self, VideoError> {
-        Self::open_with(path, true)
+        Self::open_with(path, true, 0)
     }
 
-    fn open_with(path: &Path, accelerate: bool) -> Result<Self, VideoError> {
+    /// `threads` are those of a decoder on the CPU; 0 leaves FFmpeg to choose.
+    fn open_with(path: &Path, accelerate: bool, threads: i32) -> Result<Self, VideoError> {
         crate::init()?;
         let mut input = ffmpeg_next::format::input(path)?;
         let stream = input
@@ -421,12 +428,12 @@ impl VideoFile {
             Some(alpha) => (
                 {
                     let mut context = CodecContext::from_parameters(parameters)?;
-                    threaded(&mut context);
+                    set_threads(&mut context, thread_override().unwrap_or(threads));
                     context.decoder().open_as(alpha)?.video()?
                 },
                 Decoding::Software,
             ),
-            None => open_decoder(parameters, accelerate, d3d12_requested())?,
+            None => open_decoder(parameters, accelerate, d3d12_requested(), threads)?,
         };
         let codec = decoder.id().name().to_owned();
         let has_audio = input.streams().best(Type::Audio).is_some();
@@ -514,7 +521,7 @@ impl VideoFile {
             .stream(self.stream)
             .ok_or(VideoError::NoVideo)?
             .parameters();
-        (self.decoder, self.decoding) = open_decoder(parameters, hardware, false)?;
+        (self.decoder, self.decoding) = open_decoder(parameters, hardware, false, 0)?;
         self.gpu = hardware && self.decoding != Decoding::Software;
         #[cfg(windows)]
         {
@@ -1140,12 +1147,8 @@ fn thread_override() -> Option<i32> {
         .filter(|threads| *threads >= 0)
 }
 
-/// Lets FFmpeg pick the decoder's thread count. The default is one thread, which leaves software
+/// Sets the decoder's thread count; 0 lets FFmpeg pick it. Its default is one thread, which leaves software
 /// decoding (DXV and HAP slices, H.264 frames, ProRes, PNG, libvpx) on a single core.
-fn threaded(context: &mut CodecContext) {
-    set_threads(context, thread_override().unwrap_or(0));
-}
-
 fn set_threads(context: &mut CodecContext, threads: i32) {
     // SAFETY: the context is not open yet; `thread_count` is a plain field read when it opens.
     unsafe { (*context.as_mut_ptr()).thread_count = threads };
@@ -1185,9 +1188,10 @@ fn open_decoder(
     parameters: codec::Parameters,
     accelerate: bool,
     d3d12: bool,
+    threads: i32,
 ) -> Result<(decoder::Video, Decoding), VideoError> {
     let mut context = CodecContext::from_parameters(parameters.clone())?;
-    threaded(&mut context);
+    set_threads(&mut context, thread_override().unwrap_or(threads));
     let try_d3d12 = accelerate
         && d3d12
         && (codec::version() >= AVCODEC_9_1 || !coded_beyond_texture(&parameters))
@@ -1237,9 +1241,9 @@ fn open_decoder(
         }
         Err(_) if name == D3D12 => {
             D3D12_CLIP_FALLBACKS.fetch_add(1, AtomicOrdering::Relaxed);
-            open_decoder(parameters, true, false)
+            open_decoder(parameters, true, false, threads)
         }
-        Err(_) => open_decoder(parameters, false, false),
+        Err(_) => open_decoder(parameters, false, false, threads),
     }
 }
 

@@ -67,7 +67,10 @@ fn strip(
     if xhape_svg::is_svg(path) {
         return svg_strip(path, height);
     }
-    let mut file = VideoFile::open(path)?;
+    let mut file = match sampling {
+        Sampling::Spread(1) => VideoFile::open_light(path)?,
+        _ => VideoFile::open(path)?,
+    };
     let info = file.info().clone();
     let width = (u64::from(info.width) * u64::from(height))
         .div_ceil(u64::from(info.height.max(1)))

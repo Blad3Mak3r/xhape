@@ -4,16 +4,17 @@
 //!
 //! The backend has one event loop per process, so this file holds a single `#[test]`, which runs every step in order.
 
+use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
-use std::sync::{Arc, mpsc};
+use std::sync::{Arc, Mutex, mpsc};
 use std::time::{Duration, Instant};
 
 use i_slint_backend_testing::ElementHandle;
 use slint::platform::{Key, PointerEventButton, WindowEvent};
 use slint::{ComponentHandle, LogicalPosition, LogicalSize, Model, SharedString};
 use xhape_app::vj::control::{Change, Controlled};
-use xhape_app::{App, Paths};
+use xhape_app::{App, Event, Paths};
 use xhape_core::FrameRate;
 use xhape_project::generator::Generator;
 use xhape_project::vj::DropAt;
@@ -151,6 +152,45 @@ fn drop_generator(row: i32, column: i32, name: &'static str) {
     });
 }
 
+/// The videos being read, and the most there were at once: each from its first step to the last, its sound.
+#[derive(Default)]
+struct Reading {
+    now: HashSet<String>,
+    done: usize,
+    most: usize,
+}
+
+fn watch_reading(app: &App) -> Arc<Mutex<Reading>> {
+    let reading = Arc::new(Mutex::new(Reading::default()));
+    let seen = Arc::clone(&reading);
+    app.events().subscribe(move |event| {
+        let Event::MediaProgress(step) = event else {
+            return;
+        };
+        let mut reading = seen.lock().unwrap();
+        if step.stage == "sound" && step.done {
+            reading.now.remove(&step.asset);
+            reading.done += 1;
+        } else {
+            reading.now.insert(step.asset.clone());
+            reading.most = reading.most.max(reading.now.len());
+        }
+    });
+    reading
+}
+
+fn a_show_with_many_videos_reads_a_few_at_a_time(reading: &Arc<Mutex<Reading>>) {
+    let seen = Arc::clone(reading);
+    until("every video is read", move |e| {
+        seen.lock().unwrap().done == 1 + SPARE_VIDEOS && data(e).get_total() == 0
+    });
+    let most = reading.lock().unwrap().most;
+    assert!(most <= 3, "{most} were read at once");
+}
+
+/// The videos of the show that no clip plays.
+const SPARE_VIDEOS: usize = 12;
+
 /// A VJ show on disk, with a video called "Tone" in the first cell of the bottom layer.
 fn show(app: &App, folder: &Path) -> PathBuf {
     let path = folder.join("show.xhape");
@@ -164,7 +204,22 @@ fn show(app: &App, folder: &Path) -> PathBuf {
     let placed = app
         .project_drop_vj(state.project, &[video], &layer, DropAt::Cell { column })
         .unwrap();
-    let project = placed.state.project;
+    let silent =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../xhape-video/tests/fixtures/gray25.mp4");
+    let spare = (0..SPARE_VIDEOS).map(|at| {
+        let copy = folder.join(format!("spare {at}.mp4"));
+        std::fs::copy(&silent, &copy).unwrap();
+        copy
+    });
+    let mut project = app
+        .project_add_vj_media(placed.state.project, &spare.collect::<Vec<_>>())
+        .unwrap()
+        .state
+        .project;
+    // A save keeps the videos no clip plays only when they are favourites.
+    for video in &mut project.videos {
+        video.favorite = true;
+    }
     let clip = project.vj.layers[0].clips[0].id.clone();
     let asset = project.videos[0].id.clone();
     let name = "Tone".into();
@@ -190,6 +245,7 @@ fn a_show_is_edited_played_and_saved_from_the_window() {
         cache: folder.path().join("cache"),
     }));
     let path = show(&app, folder.path());
+    let reading = watch_reading(&app);
     app.pending_open().set(path.clone());
     // What a key does to the show reaches the window as an event.
     xhape_ui::events::bridge(&app);
@@ -201,6 +257,7 @@ fn a_show_is_edited_played_and_saved_from_the_window() {
     let steps = std::thread::spawn(move || {
         let ran = std::panic::catch_unwind(|| {
             opens();
+            a_show_with_many_videos_reads_a_few_at_a_time(&reading);
             the_library_fits_its_panel();
             edits_undo_and_redo();
             plays_and_stops();

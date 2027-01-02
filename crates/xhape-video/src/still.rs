@@ -19,7 +19,7 @@ pub(crate) fn open_svg(path: &Path) -> Result<Svg, VideoError> {
 /// own size.
 pub fn info(path: &Path) -> Result<VideoInfo, VideoError> {
     if !xhape_svg::is_svg(path) {
-        return Ok(VideoFile::open(path)?.info().clone());
+        return Ok(VideoFile::open_light(path)?.info().clone());
     }
     let (width, height) = open_svg(path)?.size();
     Ok(VideoInfo {
