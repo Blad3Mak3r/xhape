@@ -226,7 +226,8 @@ compositor controls window placement and stacking.
 - Advisories (`cargo audit` 0.23, 932 packages): no vulnerabilities. Eight unmaintained warnings, all transitive except one:
   `chrono`, `pin-utils`, `ttf-parser` (through `ab_glyph` and `rustybuzz`), `zbus_names`, `zvariant` and `zvariant_derive`
   (through Slint's accessibility layer), `bincode`, and `rustybuzz`, which `xhape-text` uses directly. Follow-up:
-  `xhape-text` to `harfrust` (its maintained successor), already used by `usvg`.
+  `xhape-text` to `harfrust` (its maintained successor), already used by `usvg`: done, with `skrifa` for the outlines, so
+  `ttf-parser` is left only on Linux, through winit's window frame (`sctk-adwaita`).
 - Checked on Linux: `cargo fmt --all --check`, `cargo clippy --workspace --exclude xhape-desktop --all-targets -- -D
   warnings`, `cargo test --workspace --exclude xhape-desktop` (all pass), a release build of `xhape-slint` and a run of
   the real window. Not checked: Windows.

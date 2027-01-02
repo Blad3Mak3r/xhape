@@ -302,15 +302,12 @@ fn drawn_ink_should_match_the_measured_width() {
 fn letters_should_not_overlap_at_zero_tracking() {
     let face = bundled(400);
     let line = layout_line(&face, parse_style("Regular"), 300.0, "BEBA", 0.0, false);
-    let boxes: Vec<(f32, f32)> = line
+    let boxes: Vec<(i64, i64)> = line
         .glyphs
         .iter()
         .map(|g| {
-            let o = face
-                .glyphs
-                .outline_glyph(g.id.with_scale_and_position(face.scale(300.0), point(g.x, 0.0)))
-                .unwrap();
-            (o.px_bounds().min.x, o.px_bounds().max.x)
+            let ink = outline::ink(&face, g.id, 300.0, [g.x, 0.0]).unwrap();
+            (ink.left, ink.left + ink.width as i64)
         })
         .collect();
     for pair in boxes.windows(2) {

@@ -7,7 +7,7 @@ edition = "2024"
 
 [dependencies]
 fontdb = "0.24"
-ab_glyph = "0.2"
-rustybuzz = "0.20"
+harfrust = "0.16"
+skrifa = "0.50"
 ab_glyph_rasterizer = "0.1"
 png = "0.18"

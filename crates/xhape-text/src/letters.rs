@@ -103,15 +103,15 @@ fn lay_out(face: &Arc<Face>, block: &Block<'_>) -> Letters {
         ascent,
         height,
     } = lay_lines(face, block);
-    let kinds: HashSet<(u64, u16)> = lines
+    let kinds: HashSet<(u64, GlyphId)> = lines
         .iter()
         .flat_map(|line| &line.glyphs)
-        .map(|placed| (placed.face.key, placed.id.0))
+        .map(|placed| (placed.face.key, placed.id))
         .collect();
     let drawn_em = drawn_em(em)
         .min(GLYPH_EM)
         .min((GLYPH_PIXELS / kinds.len().max(1) as f32).sqrt());
-    let mut found: HashMap<(u64, u16), Option<usize>> = HashMap::new();
+    let mut found: HashMap<(u64, GlyphId), Option<usize>> = HashMap::new();
     let mut drawn = Vec::new();
     let mut letters = Vec::new();
     let (mut letter, mut word, mut row) = (0, 0, 0);
@@ -124,7 +124,7 @@ fn lay_out(face: &Arc<Face>, block: &Block<'_>) -> Letters {
         let before = letters.len();
         for placed in &line.glyphs {
             let index = *found
-                .entry((placed.face.key, placed.id.0))
+                .entry((placed.face.key, placed.id))
                 .or_insert_with(|| {
                     let picture = glyph(placed, drawn_em)?;
                     drawn.push(picture);
@@ -168,8 +168,7 @@ fn lay_out(face: &Arc<Face>, block: &Block<'_>) -> Letters {
 
 /// How far the middle of a line is under its baseline.
 fn height_middle(face: &Face, em: f32) -> f32 {
-    let scaled = face.glyphs.as_scaled(face.scale(em));
-    -(scaled.ascent() + scaled.descent()) / 2.0
+    -(face.metrics.ascent + face.metrics.descent) * em / face.upem / 2.0
 }
 
 /// The em a glyph of `em` is drawn at: a small one at its own, so that it stays sharp, and a large one at the next of
@@ -185,7 +184,7 @@ fn drawn_em(em: f32) -> f32 {
 /// The pictures of glyphs drawn last, by face, glyph and em, and the bytes they take; `None` for one with no ink.
 #[derive(Default)]
 struct Kept {
-    glyphs: HashMap<(u64, u16, u32), Option<Arc<Glyph>>>,
+    glyphs: HashMap<(u64, GlyphId, u32), Option<Arc<Glyph>>>,
     bytes: usize,
 }
 
@@ -194,7 +193,7 @@ const KEPT_BYTES: usize = 64 << 20;
 
 fn glyph(placed: &Placed, em: f32) -> Option<Arc<Glyph>> {
     static KEPT: LazyLock<Mutex<Kept>> = LazyLock::new(Mutex::default);
-    let key = (placed.face.key, placed.id.0, em.to_bits());
+    let key = (placed.face.key, placed.id, em.to_bits());
     if let Some(found) = locked(&KEPT).glyphs.get(&key) {
         return found.clone();
     }
@@ -210,23 +209,18 @@ fn glyph(placed: &Placed, em: f32) -> Option<Arc<Glyph>> {
 
 fn draw_glyph(placed: &Placed, em: f32) -> Option<Glyph> {
     let face = &placed.face;
-    if let Some(tile) = colour::tile(&face.shaper, ttf_parser::GlyphId(placed.id.0), em) {
+    if let Some(tile) = colour::tile(face, placed.id, em) {
         let corner = [tile.x as f32, tile.y as f32];
         return Some(Glyph::new(corner, (tile.w, tile.h), tile.rgba, true));
     }
-    let outline = face
-        .glyphs
-        .outline_glyph(placed.id.with_scale(face.scale(em)))?;
-    let bounds = outline.px_bounds();
-    let (width, height) = (bounds.width() as usize, bounds.height() as usize);
-    let mut bytes = vec![0u8; width * height];
-    outline.draw(|x, y, c| {
-        if let Some(byte) = bytes.get_mut(y as usize * width + x as usize) {
-            *byte = (c * 255.0).round() as u8;
-        }
-    });
-    let corner = [bounds.min.x, bounds.min.y];
-    (width * height > 0).then(|| Glyph::new(corner, (width, height), bytes, false))
+    let ink = outline::ink(face, placed.id, em, [0.0; 2])?;
+    let corner = [ink.left as f32, ink.top as f32];
+    Some(Glyph::new(
+        corner,
+        (ink.width, ink.height),
+        ink.bytes,
+        false,
+    ))
 }
 
 impl Letters {
