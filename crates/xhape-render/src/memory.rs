@@ -122,6 +122,9 @@ impl Screen {
         if let Some(shapes) = &mut self.shapes {
             shapes.release(slot);
         }
+        if let Some(people) = &mut self.people {
+            people.release(slot);
+        }
     }
 }
 

@@ -15,6 +15,7 @@ use ffmpeg_next::util::error::EAGAIN;
 use ffmpeg_next::util::frame::side_data::Type as SideData;
 use ffmpeg_next::{Rational, codec, decoder, frame};
 use thiserror::Error;
+use xhape_core::people::OnlyPeople;
 use xhape_core::shapes::Shapes;
 use xhape_core::strokes::Strokes;
 use xhape_core::zeroed;
@@ -254,6 +255,7 @@ pub enum Drawing {
     Letters(Arc<Lettering>),
     /// Bars, lines and particles.
     Shapes(Arc<Shapes>),
+    People(Arc<OnlyPeople>),
 }
 
 /// One decoded picture, packed RGBA (4 bytes a pixel, rows without padding), or a texture (BC1, BC3
@@ -295,6 +297,7 @@ impl Frame {
                 shapes.rgba_into(self.width, self.height, &mut out);
                 return Cow::Owned(out);
             }
+            Some(Drawing::People(people)) => return people.rgba(),
             None => {}
         }
         match &self.texture {

@@ -1,6 +1,6 @@
 //! Cuts the people out of a live picture with no green screen. A [`Cutout`] takes the pictures of one
-//! source on a thread of its own and keeps only the newest one done, with everything that is not a
-//! person transparent or out of focus (see [`Behind`]).
+//! source on a thread of its own and keeps only the newest one done, with where its people are and what
+//! is behind them (see [`Behind`]), for the screens to put together.
 //!
 //! It needs a graphics card and the libraries that come with Xhape (see `engine`). Without them
 //! [`failure`] says why, and the source is shown whole. Nothing here logs.
@@ -12,21 +12,25 @@ use std::thread;
 
 use engine::Model;
 pub use engine::turn_telemetry_off;
+use xhape_core::YuvFormat;
+use xhape_core::people::OnlyPeople;
 
 /// The pixels of the picture the model sees, as many as 512x288 has: more take longer than a frame.
 const SEEN: f64 = 512.0 * 288.0;
 /// The model halves the picture four times, so its sides are multiples of this.
 const STEP: f64 = 16.0;
 
-/// One picture, packed RGBA (rows without padding, straight alpha).
+/// One picture: planes of luma and chroma read as `yuv`, or packed RGBA (rows without padding, straight alpha).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Picture {
-    /// The source's own number for it.
-    pub index: u64,
     pub width: u32,
     pub height: u32,
-    pub rgba: Arc<[u8]>,
+    pub data: Arc<[u8]>,
+    pub yuv: Option<YuvFormat>,
 }
+
+/// A picture done, and the source's own number for it.
+pub type Done = (u64, Arc<OnlyPeople>);
 
 /// What a picture has behind its people.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -56,14 +60,14 @@ type Offered = Box<dyn FnOnce() -> Picture + Send>;
 
 #[derive(Default)]
 struct Slot {
-    /// The newest picture offered, which replaces one not started yet.
-    offered: Option<Offered>,
+    /// The newest picture offered and its number, which replaces one not started yet.
+    offered: Option<(u64, Offered)>,
     /// The index of the last picture offered.
     last: Option<u64>,
     /// What was asked to be behind the people since the last picture was taken, as [`Behind::ALL`].
     asked: [bool; 3],
     /// The newest picture done with each of them.
-    done: [Option<Arc<Picture>>; 3],
+    done: [Option<Done>; 3],
     closed: bool,
 }
 
@@ -126,13 +130,13 @@ impl Cutout {
         slot.asked[behind as usize] = true;
         if slot.last != Some(index) {
             slot.last = Some(index);
-            slot.offered = Some(Box::new(picture));
+            slot.offered = Some((index, Box::new(picture)));
             self.shared.wake.notify_one();
         }
     }
 
     /// The newest picture done with `behind`, `None` until the first.
-    pub fn latest(&self, behind: Behind) -> Option<Arc<Picture>> {
+    pub fn latest(&self, behind: Behind) -> Option<Done> {
         self.shared.slot().done[behind as usize].clone()
     }
 }
@@ -151,7 +155,7 @@ fn fail(why: String) {
 fn work(shared: &Shared) {
     let mut model: Option<Model> = None;
     loop {
-        let (offered, asked) = {
+        let ((index, offered), asked) = {
             let mut slot = shared.slot();
             loop {
                 if slot.closed {
@@ -167,25 +171,27 @@ fn work(shared: &Shared) {
             }
         };
         let picture = offered();
-        if picture.rgba.len() != picture.width as usize * picture.height as usize * 4
-            || picture.rgba.is_empty()
-        {
+        let len = match picture.yuv {
+            Some(format) => xhape_core::yuv_len(picture.width, picture.height, format),
+            None => picture.width as usize * picture.height as usize * 4,
+        };
+        if picture.data.len() != len || picture.data.is_empty() {
             continue;
         }
         match cut(&mut model, &picture, asked) {
-            Ok(done) => shared.slot().done = done.map(|picture| picture.map(Arc::new)),
+            Ok(done) => shared.slot().done = done.map(|done| Some((index, Arc::new(done?)))),
             Err(why) => return fail(why),
         }
     }
 }
 
-/// `picture` with only its people and each of what is `asked` behind them, by `model`, which is made
+/// The people of `picture` with each of what is `asked` behind them, found by `model`, which is made
 /// again when the shape changes.
 fn cut(
     model: &mut Option<Model>,
     picture: &Picture,
     asked: [bool; 3],
-) -> Result<[Option<Picture>; 3], String> {
+) -> Result<[Option<OnlyPeople>; 3], String> {
     let size = seen(picture.width, picture.height);
     let model = match model {
         Some(model) if model.size == size => model,
@@ -194,17 +200,29 @@ fn cut(
     shrink(picture, size, &mut model.picture);
     model.run()?;
     Ok(Behind::ALL.map(|behind| {
-        asked[behind as usize].then(|| Picture {
-            rgba: match behind {
-                Behind::Nothing => masked(picture, &model.mask, size),
-                _ => {
-                    let back = background(&model.picture, &model.mask, size, behind.reach());
-                    before(picture, &model.mask, &back, size)
-                }
-            },
-            ..*picture
+        asked[behind as usize].then(|| {
+            let back = (behind != Behind::Nothing)
+                .then(|| background(&model.picture, &model.mask, size, behind.reach()));
+            OnlyPeople {
+                size: (picture.width, picture.height),
+                data: Arc::clone(&picture.data),
+                yuv: picture.yuv,
+                small: small(&model.mask, back.as_deref()),
+                small_size: size,
+                background: back.is_some(),
+            }
         })
     }))
+}
+
+/// `mask` in the alpha of a picture whose colours are `back`, 0 to 255, where there is one.
+fn small(mask: &[f32], back: Option<&[[f32; 4]]>) -> Arc<[u8]> {
+    let mut small = Vec::with_capacity(mask.len() * 4);
+    for (at, person) in mask.iter().enumerate() {
+        let [r, g, b, _] = back.map_or([0.0; 4], |back| back[at]);
+        small.extend([r, g, b, person * 255.0].map(|v| (v + 0.5) as u8));
+    }
+    small.into()
 }
 
 /// The size the model sees a picture of `width` by `height` at: its shape, whatever its size.
@@ -217,18 +235,58 @@ fn seen(width: u32, height: u32) -> (u32, u32) {
 
 /// Writes `picture` shrunk to `size` in `out`: all the red, then the green, then the blue, 0 to 1.
 fn shrink(picture: &Picture, size: (u32, u32), out: &mut [f32]) {
-    let (from_w, from_h) = (picture.width as usize, picture.height as usize);
-    let (w, h) = (size.0 as usize, size.1 as usize);
+    let from = (picture.width, picture.height);
+    let (red, rest) = out.split_at_mut(size.0 as usize * size.1 as usize);
+    let (green, blue) = rest.split_at_mut(red.len());
+    let mut put = |at: usize, rgb: [f32; 3]| {
+        [red[at], green[at], blue[at]] = rgb;
+    };
+    let rgba = |rgba: &[u8], put: &mut dyn FnMut(usize, [f32; 3])| {
+        averages::<4>(rgba, from, size, |at, [r, g, b, _]| {
+            put(at, [r, g, b].map(|v| v / 255.0));
+        });
+    };
+    match picture.yuv {
+        None => rgba(&picture.data, &mut put),
+        Some(format) if format.wide => {
+            let whole = xhape_core::yuv_to_rgba(&picture.data, from.0, from.1, format);
+            rgba(&whole, &mut put);
+        }
+        // The averages of the planes are turned into colour, which is far less to turn than the planes.
+        Some(format) => {
+            let (luma, chroma) = picture.data.split_at(from.0 as usize * from.1 as usize);
+            let mut lumas = Vec::with_capacity(size.0 as usize * size.1 as usize);
+            averages::<1>(luma, from, size, |_, [y]| lumas.push(y));
+            let [_, y_offset, y_span, c_centre, c_span] = format.levels();
+            let [rv, gu, gv, bu] = format.matrix.factors();
+            averages::<2>(chroma, format.chroma_size(from.0, from.1), size, |at, c| {
+                let y = (lumas[at] - y_offset) / y_span;
+                let [cb, cr] = c.map(|c| (c - c_centre) / c_span);
+                let rgb = [y + rv * cr, y - gu * cb - gv * cr, y + bu * cb];
+                put(at, rgb.map(|v| v.clamp(0.0, 1.0)));
+            });
+        }
+    }
+}
+
+/// Gives `put` each pixel of `plane`, a picture of `N` bytes a pixel and `from` pixels wide and high, averaged down to
+/// the size `to`, row by row.
+fn averages<const N: usize>(
+    plane: &[u8],
+    from: (u32, u32),
+    to: (u32, u32),
+    mut put: impl FnMut(usize, [f32; N]),
+) {
+    let (from_w, from_h) = (from.0 as usize, from.1 as usize);
+    let (w, h) = (to.0 as usize, to.1 as usize);
     let edge = |at: usize, to: usize, from: usize| at * from / to;
-    let (red, rest) = out.split_at_mut(w * h);
-    let (green, blue) = rest.split_at_mut(w * h);
     // Whole rows are added up first, which the compiler turns into wide instructions.
-    let mut sums = vec![0u32; from_w * 4];
+    let mut sums = vec![0u32; from_w * N];
     for y in 0..h {
         let top = edge(y, h, from_h);
         let bottom = edge(y + 1, h, from_h).max(top + 1);
         sums.fill(0);
-        for row in picture.rgba[top * from_w * 4..bottom * from_w * 4].chunks_exact(from_w * 4) {
+        for row in plane[top * from_w * N..bottom * from_w * N].chunks_exact(from_w * N) {
             for (sum, &value) in sums.iter_mut().zip(row) {
                 *sum += u32::from(value);
             }
@@ -236,17 +294,14 @@ fn shrink(picture: &Picture, size: (u32, u32), out: &mut [f32]) {
         for x in 0..w {
             let left = edge(x, w, from_w);
             let right = edge(x + 1, w, from_w).max(left + 1);
-            let mut total = [0u32; 3];
-            for pixel in sums[left * 4..right * 4].as_chunks::<4>().0 {
+            let mut total = [0u32; N];
+            for pixel in sums[left * N..right * N].as_chunks::<N>().0 {
                 for (total, sum) in total.iter_mut().zip(pixel) {
                     *total += sum;
                 }
             }
-            let share = 1.0 / (255.0 * ((right - left) * (bottom - top)) as f32);
-            let at = y * w + x;
-            red[at] = total[0] as f32 * share;
-            green[at] = total[1] as f32 * share;
-            blue[at] = total[2] as f32 * share;
+            let share = 1.0 / ((right - left) * (bottom - top)) as f32;
+            put(y * w + x, total.map(|total| total as f32 * share));
         }
     }
 }
@@ -301,66 +356,6 @@ fn box_blur(from: &[[f32; 4]], to: &mut [[f32; 4]], width: usize, radius: usize)
     }
 }
 
-/// The two pixels of a side of `to` that pixel `at` of one of `from` lies between, and how near it
-/// is to the second.
-fn between(at: usize, from: usize, to: usize) -> (usize, usize, f32) {
-    let at = ((at as f32 + 0.5) * to as f32 / from as f32 - 0.5).clamp(0.0, (to - 1) as f32);
-    (at as usize, (at as usize + 1).min(to - 1), at.fract())
-}
-
-/// The people of `picture`, by `mask`, before `back`, both smaller, of `size`, and scaled up smoothly.
-fn before(picture: &Picture, mask: &[f32], back: &[[f32; 4]], size: (u32, u32)) -> Arc<[u8]> {
-    let (width, height) = (picture.width as usize, picture.height as usize);
-    let (w, h) = (size.0 as usize, size.1 as usize);
-    let columns: Vec<_> = (0..width).map(|x| between(x, width, w)).collect();
-    let mut rgba: Arc<[u8]> = Arc::clone(&picture.rgba);
-    let pixels = Arc::make_mut(&mut rgba);
-    // A row of the background, with the mask in the place of its weight.
-    let mut line = vec![[0.0f32; 4]; w];
-    for (y, row) in pixels.chunks_exact_mut(width * 4).enumerate() {
-        let (above, below, near) = between(y, height, h);
-        for (x, line) in line.iter_mut().enumerate() {
-            let (a, b) = (above * w + x, below * w + x);
-            for c in 0..3 {
-                line[c] = back[a][c] + (back[b][c] - back[a][c]) * near;
-            }
-            line[3] = mask[a] + (mask[b] - mask[a]) * near;
-        }
-        for (pixel, &(left, right, near)) in row.as_chunks_mut::<4>().0.iter_mut().zip(&columns) {
-            let (left, right) = (line[left], line[right]);
-            let [r, g, b, person] = std::array::from_fn(|c| left[c] + (right[c] - left[c]) * near);
-            let person = person * f32::from(pixel[3]) / 255.0;
-            for (value, behind) in pixel.iter_mut().zip([r, g, b]) {
-                *value = (behind + (f32::from(*value) - behind) * person + 0.5) as u8;
-            }
-            pixel[3] = 255;
-        }
-    }
-    rgba
-}
-
-/// `picture` with its alpha multiplied by `mask`, a smaller picture of `size`, scaled up smoothly.
-fn masked(picture: &Picture, mask: &[f32], size: (u32, u32)) -> Arc<[u8]> {
-    let (width, height) = (picture.width as usize, picture.height as usize);
-    let (w, h) = (size.0 as usize, size.1 as usize);
-    let columns: Vec<_> = (0..width).map(|x| between(x, width, w)).collect();
-    let mut rgba: Arc<[u8]> = Arc::clone(&picture.rgba);
-    let pixels = Arc::make_mut(&mut rgba);
-    let mut line = vec![0.0f32; w];
-    for (y, row) in pixels.chunks_exact_mut(width * 4).enumerate() {
-        let (above, below, near) = between(y, height, h);
-        let (above, below) = (&mask[above * w..][..w], &mask[below * w..][..w]);
-        for ((line, a), b) in line.iter_mut().zip(above).zip(below) {
-            *line = a + (b - a) * near;
-        }
-        for (pixel, &(left, right, near)) in row.as_chunks_mut::<4>().0.iter_mut().zip(&columns) {
-            let person = line[left] + (line[right] - line[left]) * near;
-            pixel[3] = (f32::from(pixel[3]) * person + 0.5) as u8;
-        }
-    }
-    rgba
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -368,12 +363,12 @@ mod tests {
     fn picture(width: u32, height: u32, pixel: impl Fn(u32, u32) -> [u8; 4]) -> Picture {
         let pixel = &pixel;
         Picture {
-            index: 7,
             width,
             height,
-            rgba: (0..height)
+            data: (0..height)
                 .flat_map(|y| (0..width).flat_map(move |x| pixel(x, y)))
                 .collect(),
+            yuv: None,
         }
     }
 
@@ -407,12 +402,39 @@ mod tests {
     }
 
     #[test]
-    fn the_mask_is_the_alpha_and_leaves_the_colours() {
-        let grey = picture(4, 2, |x, _| [9, 8, 7, if x == 3 { 100 } else { 255 }]);
-        let done = masked(&grey, &[0.0, 1.0], (2, 1));
-        let alphas: Vec<u8> = done.chunks(4).take(4).map(|p| p[3]).collect();
-        assert_eq!(alphas, [0, 64, 191, 100]);
-        assert!(done.chunks(4).all(|p| p[..3] == [9, 8, 7]));
+    fn planes_shrink_to_the_colours_of_their_picture() {
+        for every_row in [false, true] {
+            let format = YuvFormat {
+                wide: false,
+                every_row,
+                matrix: xhape_core::YuvMatrix::Bt601,
+                range: xhape_core::YuvRange::Full,
+            };
+            let (width, height) = (64, 32);
+            // A wash of colours, which the averages must not turn by more than a hair.
+            let (cw, ch) = format.chroma_size(width, height);
+            let luma = (0..height).flat_map(|y| (0..width).map(move |x| (60 + x * 2 + y) as u8));
+            let chroma = (0..ch).flat_map(|y| {
+                (0..cw).flat_map(move |x| [(110 + x) as u8, (150 - y * 16 / ch) as u8])
+            });
+            let planes = Picture {
+                width,
+                height,
+                data: luma.chain(chroma).collect(),
+                yuv: Some(format),
+            };
+            let whole = Picture {
+                data: xhape_core::yuv_to_rgba(&planes.data, width, height, format).into(),
+                yuv: None,
+                ..planes
+            };
+            let [mut got, mut want] = [0, 1].map(|_| vec![0.0; 16 * 8 * 3]);
+            shrink(&planes, (16, 8), &mut got);
+            shrink(&whole, (16, 8), &mut want);
+            for (got, want) in got.iter().zip(&want) {
+                assert!((got - want).abs() < 0.01, "{got} for {want}");
+            }
+        }
     }
 
     #[test]
@@ -427,12 +449,12 @@ mod tests {
                 [0, 0, (x * 4) as u8, 255]
             }
         });
-        let mut small = vec![0.0; 64 * 32 * 3];
-        shrink(&whole, size, &mut small);
+        let mut shrunk = vec![0.0; 64 * 32 * 3];
+        shrink(&whole, size, &mut shrunk);
         let mask: Vec<f32> = (0..64 * 32)
             .map(|i| f32::from(u8::from(person(i % 64))))
             .collect();
-        let back = background(&small, &mask, size, 0.1);
+        let back = background(&shrunk, &mask, size, 0.1);
         // Deep inside the person, where they cover it, it does not matter.
         let seen = (0..64 * 32).filter(|i| !person(i % 64));
         assert!(
@@ -440,7 +462,15 @@ mod tests {
             "no red is left"
         );
         assert!(back[10][2] < 60.0 && back[60][2] > 200.0, "{:?}", back[60]);
-        let done = before(&whole, &mask, &back, size);
+        let done = OnlyPeople {
+            size,
+            data: whole.data,
+            yuv: None,
+            small: small(&mask, Some(&back)),
+            small_size: size,
+            background: true,
+        };
+        let done = done.rgba();
         let at = |x: usize| &done[(16 * 64 + x) * 4..][..4];
         assert_eq!(at(32), [255, 0, 0, 255]);
         assert!(at(60)[2] > 200 && at(60)[3] == 255);
@@ -485,17 +515,19 @@ mod tests {
         ] {
             let [done, _, blurred] = cut(&mut model, &picture, [true, false, true]).unwrap();
             let (done, blurred) = (done.unwrap(), blurred.unwrap());
-            assert!(blurred.rgba.chunks(4).all(|p| p[3] == 255));
-            let alpha = |x: u32, y: u32| done.rgba[((y * done.width + x) * 4 + 3) as usize];
-            assert!(alpha(10, 10) < 10 && alpha(done.width - 10, 10) < 10);
-            let kept = done.rgba.chunks(4).filter(|p| p[3] > 200).count();
-            let share = kept as f64 / (done.width * done.height) as f64;
+            let (width, height) = done.size;
+            let (done, blurred) = (done.rgba(), blurred.rgba());
+            assert!(blurred.chunks(4).all(|p| p[3] == 255));
+            let alpha = |x: u32, y: u32| done[((y * width + x) * 4 + 3) as usize];
+            assert!(alpha(10, 10) < 10 && alpha(width - 10, 10) < 10);
+            let kept = done.chunks(4).filter(|p| p[3] > 200).count();
+            let share = kept as f64 / (width * height) as f64;
             assert!((0.03..0.6).contains(&share), "{share}");
             if let Some(dir) = std::env::var_os("OUT") {
-                let name = format!("{}x{}.rgba", done.width, done.height);
+                let name = format!("{width}x{height}.rgba");
                 let dir = std::path::Path::new(&dir);
-                std::fs::write(dir.join(&name), &done.rgba).unwrap();
-                std::fs::write(dir.join(format!("blurred-{name}")), &blurred.rgba).unwrap();
+                std::fs::write(dir.join(&name), &done).unwrap();
+                std::fs::write(dir.join(format!("blurred-{name}")), &blurred).unwrap();
             }
         }
         for _ in 0..3 {
@@ -505,17 +537,12 @@ mod tests {
             let made = from.elapsed();
             shrink(&hd, (512, 288), &mut out);
             let shrunk = from.elapsed();
-            let _ = masked(&hd, &out[..512 * 288], (512, 288));
-            let masked = from.elapsed();
             let back = background(&out, &out[..512 * 288], (512, 288), 0.07);
-            let blurred = from.elapsed();
-            let _ = before(&hd, &out[..512 * 288], &back, (512, 288));
+            let _ = small(&out[..512 * 288], Some(&back));
             println!(
-                "shrink {:?}, mask {:?}, blur {:?}, put before it {:?}",
+                "shrink {:?}, blur {:?}",
                 shrunk - made,
-                masked - shrunk,
-                blurred - masked,
-                from.elapsed() - blurred
+                from.elapsed() - shrunk
             );
         }
     }
@@ -540,7 +567,7 @@ mod tests {
             }
             let [done, ..] = cut(&mut model, &picture, [true, false, false]).unwrap();
             let done = done.unwrap();
-            done.rgba.chunks(4).filter(|p| p[3] > 200).count()
+            done.rgba().chunks(4).filter(|p| p[3] > 200).count()
         };
         let alone = [kept(320), kept(0)];
         assert!(alone[0] > alone[1] * 4, "{alone:?}");

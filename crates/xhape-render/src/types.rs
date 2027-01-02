@@ -31,6 +31,8 @@ pub enum Pixels<'a> {
     Letters(&'a xhape_text::Lettering),
     /// Bars, lines and particles, which the GPU draws: nothing to upload but where they are.
     Shapes(&'a xhape_core::shapes::Shapes),
+    /// The people of a live picture, which the GPU puts together from the whole picture and where they are.
+    People(&'a xhape_core::people::OnlyPeople),
     /// A composition-sized texture produced by an earlier routing pass in this frame.
     Routed(usize),
 }
@@ -66,6 +68,7 @@ impl<'a> Pixels<'a> {
             Self::Strokes(strokes) => strokes.size() == (width, height),
             Self::Letters(letters) => letters.size() == (width, height),
             Self::Shapes(shapes) => shapes.size == (width, height),
+            Self::People(people) => people.size == (width, height) && people.fits(),
             Self::Routed(_) => false,
         }
     }
@@ -125,6 +128,10 @@ impl<'a> Pixels<'a> {
                 shapes.rgba_into(width, height, scratch);
                 scratch
             }
+            Self::People(people) => {
+                people.rgba_into(scratch);
+                scratch
+            }
             Self::Routed(_) => &[],
         }
     }
@@ -147,7 +154,8 @@ impl<'a> Pixels<'a> {
             | Self::Shared(_)
             | Self::Strokes(_)
             | Self::Letters(_)
-            | Self::Shapes(_) => {
+            | Self::Shapes(_)
+            | Self::People(_) => {
                 let mut out = Vec::new();
                 self.rgba_in(width, height, &mut out);
                 std::borrow::Cow::Owned(out)
