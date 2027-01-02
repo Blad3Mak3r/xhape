@@ -16,6 +16,8 @@ pub struct Glyph {
     /// Coverage, or premultiplied RGBA for a glyph with its own colours.
     pub bytes: Vec<u8>,
     pub coloured: bool,
+    /// The em it is drawn at.
+    pub(super) em: f32,
 }
 
 impl Glyph {
@@ -24,6 +26,7 @@ impl Glyph {
         (width, height): (usize, usize),
         bytes: Vec<u8>,
         coloured: bool,
+        em: f32,
     ) -> Self {
         static IDS: AtomicU64 = AtomicU64::new(0);
         Self {
@@ -34,6 +37,7 @@ impl Glyph {
             height,
             bytes,
             coloured,
+            em,
         }
     }
 }

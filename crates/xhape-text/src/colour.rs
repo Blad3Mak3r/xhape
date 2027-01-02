@@ -8,16 +8,16 @@
 use skrifa::bitmap::{BitmapData, BitmapGlyph, Origin};
 use skrifa::color::{Brush, Color, ColorPainter, ColorStop, CompositeMode, Extend, Transform};
 use skrifa::metrics::BoundingBox;
-use skrifa::prelude::{LocationRef, Size};
+use skrifa::prelude::Size;
 use skrifa::{GlyphId, MetadataProvider};
 
-use crate::Face;
 use crate::outline::Path;
+use crate::{Face, SMALL_EM};
 
 /// Most pixels of a side a bitmap glyph may have, so a hostile font cannot ask for gigabytes.
 const MAX_BITMAP: u32 = 2048;
-/// The room round the em box a COLR glyph may paint in, in ems.
-const MARGIN: f32 = 0.25;
+/// The same for a side of what a COLR glyph paints.
+const MAX_PAINTED: f32 = 4096.0;
 
 /// A drawn colour glyph: premultiplied RGBA, with its top left corner `x` pixels right of the glyph
 /// origin and `y` pixels below the baseline.
@@ -27,6 +27,15 @@ pub(crate) struct Tile {
     pub w: usize,
     pub h: usize,
     pub rgba: Vec<u8>,
+}
+
+/// Whether the face has a colour picture of `glyph`.
+pub(crate) fn has(face: &Face, glyph: GlyphId) -> bool {
+    face.font
+        .bitmap_strikes()
+        .glyph_for_size(Size::new(SMALL_EM), glyph)
+        .is_some()
+        || face.font.color_glyphs().get(glyph).is_some()
 }
 
 /// The colour picture of `glyph` at an em of `em` pixels, if the face has one.
@@ -175,37 +184,176 @@ impl Affine {
 
 type Pixel = [f32; 4];
 
+/// Where the glyph is being painted.
+struct Place {
+    /// Font units to canvas pixels.
+    base: Affine,
+    /// The transforms pushed by the glyph, in font units, each already joined with the ones below.
+    pushed: Vec<Affine>,
+}
+
+impl Place {
+    fn new(base: Affine) -> Self {
+        Self {
+            base,
+            pushed: Vec::new(),
+        }
+    }
+
+    fn device(&self) -> Affine {
+        self.base
+            .then_after(self.pushed.last().copied().unwrap_or(Affine::ID))
+    }
+
+    fn push(&mut self, t: Transform) {
+        let outer = self.pushed.last().copied().unwrap_or(Affine::ID);
+        self.pushed
+            .push(outer.then_after(Affine([t.xx, t.yx, t.xy, t.yy, t.dx, t.dy])));
+    }
+}
+
+/// The path a clip of a glyph's box is.
+fn box_path(b: BoundingBox) -> Path {
+    Path::rect([b.x_min, b.y_min, b.x_max, b.y_max])
+}
+
+/// A box of pixels: its left, top, right and bottom.
+type Area = [usize; 4];
+
+fn inside([l, t, r, b]: Area, [l2, t2, r2, b2]: Area) -> Area {
+    let (l, t) = (l.max(l2), t.max(t2));
+    [l, t, r.min(r2).max(l), b.min(b2).max(t)]
+}
+
+/// Values of the pixels of an area, so a small part of a glyph does not cost as much as all of it.
+struct Patch<T> {
+    area: Area,
+    values: Vec<T>,
+}
+
+impl<T: Clone> Patch<T> {
+    fn new(area: Area, value: T) -> Self {
+        let [l, t, r, b] = area;
+        Self {
+            area,
+            values: vec![value; (r - l) * (b - t)],
+        }
+    }
+
+    /// The values of row `y` between the columns `from` and `to`, all of them in the area.
+    fn row(&self, y: usize, [from, to]: [usize; 2]) -> &[T] {
+        let start = self.start(y, from);
+        &self.values[start..start + (to - from)]
+    }
+
+    fn row_mut(&mut self, y: usize, [from, to]: [usize; 2]) -> &mut [T] {
+        let start = self.start(y, from);
+        &mut self.values[start..start + (to - from)]
+    }
+
+    fn start(&self, y: usize, x: usize) -> usize {
+        let [l, t, r, _] = self.area;
+        (y - t) * (r - l) + x - l
+    }
+}
+
+/// Finds the box of what a glyph paints.
+struct Extent<'f> {
+    face: &'f Face,
+    place: Place,
+    clips: Vec<[f32; 4]>,
+    painted: Option<[f32; 4]>,
+}
+
+impl Extent<'_> {
+    fn push_path(&mut self, path: &Path) {
+        let m = self.place.device();
+        let mut bounds = path.bounds(|x, y| m.apply(x, y));
+        if let Some(&[l, t, r, b]) = self.clips.last() {
+            let [l2, t2, r2, b2] = bounds;
+            bounds = [l.max(l2), t.max(t2), r.min(r2), b.min(b2)];
+        }
+        self.clips.push(bounds);
+    }
+}
+
+impl ColorPainter for Extent<'_> {
+    fn push_transform(&mut self, t: Transform) {
+        self.place.push(t);
+    }
+    fn pop_transform(&mut self) {
+        self.place.pushed.pop();
+    }
+    fn push_clip_glyph(&mut self, glyph: GlyphId) {
+        self.push_path(&Path::of(&self.face.outlines, self.face.place, glyph));
+    }
+    fn push_clip_box(&mut self, b: BoundingBox) {
+        self.push_path(&box_path(b));
+    }
+    fn pop_clip(&mut self) {
+        self.clips.pop();
+    }
+    fn fill(&mut self, _: Brush<'_>) {
+        let Some(&[l, t, r, b]) = self.clips.last() else {
+            return;
+        };
+        if l < r && t < b {
+            let [l2, t2, r2, b2] = self.painted.unwrap_or([l, t, r, b]);
+            self.painted = Some([l.min(l2), t.min(t2), r.max(r2), b.max(b2)]);
+        }
+    }
+    fn push_layer(&mut self, _: CompositeMode) {}
+    fn pop_layer(&mut self) {}
+}
+
 struct Paintbox<'f> {
     face: &'f Face,
     /// The colours of the font's first palette.
     palette: &'f [Color],
-    w: usize,
-    h: usize,
-    /// Font units to canvas pixels.
-    base: Affine,
-    /// The transforms pushed by the glyph, in font units, each already joined with the ones below.
-    transforms: Vec<Affine>,
+    place: Place,
     /// Coverage masks of the clips pushed, each already cut by the one below.
-    clips: Vec<Vec<f32>>,
-    /// Premultiplied pixels of the layers, the last being drawn on.
-    layers: Vec<Vec<Pixel>>,
+    clips: Vec<Patch<f32>>,
+    /// Premultiplied pixels of the layers, the last being drawn on. The first is the whole canvas.
+    layers: Vec<Patch<Pixel>>,
     modes: Vec<CompositeMode>,
 }
 
 impl Paintbox<'_> {
-    fn device(&self) -> Affine {
-        self.base
-            .then_after(self.transforms.last().copied().unwrap_or(Affine::ID))
+    /// The pixels that can be drawn on now.
+    fn open(&self) -> Area {
+        let canvas = self.layers.first().map_or([0; 4], |layer| layer.area);
+        self.clips.last().map_or(canvas, |clip| clip.area)
     }
 
     fn push_path(&mut self, path: &Path) {
-        let m = self.device();
-        self.push_mask(path.mask((self.w, self.h), |x, y| m.apply(x, y)));
-    }
-
-    fn push_mask(&mut self, mut mask: Vec<f32>) {
+        let m = self.place.device();
+        let [l, t, r, b] = path.bounds(|x, y| m.apply(x, y));
+        let open = self.open();
+        let area = inside(
+            open,
+            [l, t, r.ceil(), b.ceil()].map(|side| side.max(0.0) as usize),
+        );
+        let (w, h) = (area[2] - area[0], area[3] - area[1]);
+        let mut mask = Patch::new([0; 4], 0.0);
+        mask.area = area;
+        if w > 0 && h > 0 {
+            // What is left of the area still counts for the winding of what is in it.
+            mask.values = path.mask((w, h), |x, y| {
+                let (x, y) = m.apply(x, y);
+                (
+                    (x - area[0] as f32).clamp(0.0, w as f32),
+                    y - area[1] as f32,
+                )
+            });
+        }
         if let Some(below) = self.clips.last() {
-            mask.iter_mut().zip(below).for_each(|(m, b)| *m *= b);
+            for y in area[1]..area[3] {
+                let columns = [area[0], area[2]];
+                let under = below.row(y, columns);
+                for (m, b) in mask.row_mut(y, columns).iter_mut().zip(under) {
+                    *m *= b;
+                }
+            }
         }
         self.clips.push(mask);
     }
@@ -361,29 +509,42 @@ fn composite(src: Pixel, dst: Pixel, mode: CompositeMode) -> Pixel {
 
 impl ColorPainter for Paintbox<'_> {
     fn push_clip_glyph(&mut self, glyph: GlyphId) {
-        self.push_path(&Path::of(&self.face.outlines, glyph));
+        self.push_path(&Path::of(&self.face.outlines, self.face.place, glyph));
     }
 
     fn push_clip_box(&mut self, b: BoundingBox) {
-        self.push_path(&Path::rect([b.x_min, b.y_min, b.x_max, b.y_max]));
+        self.push_path(&box_path(b));
     }
 
     fn fill(&mut self, brush: Brush<'_>) {
-        let Some(inverse) = self.device().inverse() else {
+        let Some(inverse) = self.place.device().inverse() else {
             return;
+        };
+        let flat = match brush {
+            Brush::Solid {
+                palette_index,
+                alpha,
+            } => Some(self.colour(palette_index, alpha)),
+            _ => None,
         };
         let ink = self.ink(&brush);
         let (Some(mask), Some(layer)) = (self.clips.last(), self.layers.last_mut()) else {
             return;
         };
-        for (i, &cover) in mask.iter().enumerate() {
-            if cover > 0.0 {
-                let (px, py) = ((i % self.w) as f32 + 0.5, (i / self.w) as f32 + 0.5);
-                let (x, y) = inverse.apply(px, py);
-                let c = ink(x, y);
-                let a = c[3] * cover;
-                let src = [c[0] * a, c[1] * a, c[2] * a, a];
-                layer[i] = composite(src, layer[i], CompositeMode::SrcOver);
+        let [left, top, right, bottom] = inside(mask.area, layer.area);
+        for y in top..bottom {
+            let covers = mask.row(y, [left, right]);
+            let under = layer.row_mut(y, [left, right]);
+            for (x, (&cover, pixel)) in (left..).zip(covers.iter().zip(under)) {
+                if cover > 0.0 {
+                    let c = flat.unwrap_or_else(|| {
+                        let (x, y) = inverse.apply(x as f32 + 0.5, y as f32 + 0.5);
+                        ink(x, y)
+                    });
+                    let a = c[3] * cover;
+                    let src = [c[0] * a, c[1] * a, c[2] * a, a];
+                    *pixel = composite(src, *pixel, CompositeMode::SrcOver);
+                }
             }
         }
     }
@@ -393,7 +554,7 @@ impl ColorPainter for Paintbox<'_> {
     }
 
     fn push_layer(&mut self, mode: CompositeMode) {
-        self.layers.push(vec![[0.0; 4]; self.w * self.h]);
+        self.layers.push(Patch::new(self.open(), [0.0; 4]));
         self.modes.push(mode);
     }
 
@@ -405,20 +566,21 @@ impl ColorPainter for Paintbox<'_> {
             return;
         };
         if let Some(below) = self.layers.last_mut() {
-            for (d, s) in below.iter_mut().zip(top) {
-                *d = composite(s, *d, mode);
+            let [l, t, r, b] = inside(top.area, below.area);
+            for y in t..b {
+                for (d, s) in below.row_mut(y, [l, r]).iter_mut().zip(top.row(y, [l, r])) {
+                    *d = composite(*s, *d, mode);
+                }
             }
         }
     }
 
     fn push_transform(&mut self, t: Transform) {
-        let outer = self.transforms.last().copied().unwrap_or(Affine::ID);
-        self.transforms
-            .push(outer.then_after(Affine([t.xx, t.yx, t.xy, t.yy, t.dx, t.dy])));
+        self.place.push(t);
     }
 
     fn pop_transform(&mut self) {
-        self.transforms.pop();
+        self.place.pushed.pop();
     }
 }
 
@@ -427,36 +589,37 @@ fn colr(face: &Face, glyph: GlyphId, em: f32) -> Option<Tile> {
     let palettes = face.font.color_palettes();
     let palette = palettes.get(0);
     let s = em / face.upem;
-    let margin = (em * MARGIN).ceil();
-    let advance = face.advances.advance_width(glyph).map_or(em, |a| a * s);
-    let ascent = (face.metrics.ascent * s).max(em * 0.8);
-    let descent = (face.metrics.descent * s).min(-em * 0.2);
-    let (left, top) = (-margin, (ascent + margin).ceil());
-    let side = MAX_BITMAP as usize;
-    let w = ((advance + 2.0 * margin).ceil() as usize).clamp(1, side);
-    let h = ((top - descent + margin).ceil() as usize).clamp(1, side);
+    let mut extent = Extent {
+        face,
+        place: Place::new(Affine([s, 0.0, 0.0, -s, 0.0, 0.0])),
+        clips: Vec::new(),
+        painted: None,
+    };
+    // Of a broken glyph, what could be painted.
+    let _ = picture.paint(face.place, &mut extent);
+    let [l, t, r, b] = extent.painted.unwrap_or([0.0; 4]);
+    let (left, top) = (l.floor(), t.floor());
+    let side = |from: f32, to: f32| (to.ceil() - from).clamp(1.0, MAX_PAINTED) as usize;
+    let (w, h) = (side(left, r), side(top, b));
     let mut painter = Paintbox {
         face,
         palette: palette.as_ref().map_or(&[], |palette| palette.colors()),
-        w,
-        h,
-        base: Affine([s, 0.0, 0.0, -s, -left, top]),
-        transforms: Vec::new(),
+        place: Place::new(Affine([s, 0.0, 0.0, -s, -left, -top])),
         clips: Vec::new(),
-        layers: vec![vec![[0.0; 4]; w * h]],
+        layers: vec![Patch::new([0, 0, w, h], [0.0; 4])],
         modes: Vec::new(),
     };
-    // Of a broken glyph, what could be painted.
-    let _ = picture.paint(LocationRef::default(), &mut painter);
+    let _ = picture.paint(face.place, &mut painter);
     let rgba = painter
         .layers
         .first()?
+        .values
         .iter()
         .flat_map(|p| p.map(|v| (v * 255.0).round().clamp(0.0, 255.0) as u8))
         .collect();
     Some(Tile {
         x: left as i32,
-        y: -(top as i32),
+        y: top as i32,
         w,
         h,
         rgba,
@@ -505,10 +668,7 @@ mod tests {
         let painter = Paintbox {
             face: &face,
             palette: &[colour(0), colour(255)],
-            w: 1,
-            h: 1,
-            base: Affine::ID,
-            transforms: Vec::new(),
+            place: Place::new(Affine::ID),
             clips: Vec::new(),
             layers: Vec::new(),
             modes: Vec::new(),

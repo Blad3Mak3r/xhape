@@ -40,10 +40,14 @@ impl OutlinePen for Path {
 
 impl Path {
     /// The outline of a glyph; empty when it has none or it is broken.
-    pub(crate) fn of(outlines: &OutlineGlyphCollection<'_>, glyph: GlyphId) -> Self {
+    pub(crate) fn of(
+        outlines: &OutlineGlyphCollection<'_>,
+        place: LocationRef<'_>,
+        glyph: GlyphId,
+    ) -> Self {
         let mut path = Self::default();
         if let Some(outline) = outlines.get(glyph) {
-            let settings = DrawSettings::unhinted(Size::unscaled(), LocationRef::default());
+            let settings = DrawSettings::unhinted(Size::unscaled(), place);
             if outline.draw(settings, &mut path).is_err() {
                 path.0.clear();
             }
@@ -65,8 +69,8 @@ impl Path {
         self.0.is_empty()
     }
 
-    /// The sides of a box its points are in: left, bottom, right and top.
-    fn bounds(&self) -> [f32; 4] {
+    /// The sides of a box its points are in once `place` moved them: the least of x and y, then the most.
+    pub(crate) fn bounds(&self, place: impl Fn(f32, f32) -> (f32, f32)) -> [f32; 4] {
         let none = [f32::MAX, f32::MAX, f32::MIN, f32::MIN];
         let points = self.0.iter().flat_map(|seg| match *seg {
             Seg::Move(x, y) | Seg::Line(x, y) => [Some((x, y)), None, None],
@@ -75,6 +79,7 @@ impl Path {
             Seg::Close => [None; 3],
         });
         points.flatten().fold(none, |[l, b, r, t], (x, y)| {
+            let (x, y) = place(x, y);
             [l.min(x), b.min(y), r.max(x), t.max(y)]
         })
     }
@@ -138,12 +143,12 @@ pub(crate) struct Ink {
 
 /// `glyph` with its origin at `x`, `y` (down) and an em of `em` pixels; `None` when it has no outline.
 pub(crate) fn ink(face: &Face, glyph: GlyphId, em: f32, [x, y]: [f32; 2]) -> Option<Ink> {
-    let path = Path::of(&face.outlines, glyph);
+    let path = Path::of(&face.outlines, face.place, glyph);
     if path.is_empty() {
         return None;
     }
     let k = em / face.upem;
-    let [left, bottom, right, top] = path.bounds();
+    let [left, bottom, right, top] = path.bounds(|x, y| (x, y));
     let (x0, y0) = ((x + left * k).floor(), (y - top * k).floor());
     let width = ((x + right * k).ceil() - x0) as usize;
     let height = ((y - bottom * k).ceil() - y0) as usize;

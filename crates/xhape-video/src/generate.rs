@@ -155,6 +155,16 @@ pub fn index(generator: &Generator, moment: Moment<'_>) -> Option<u64> {
         left.hash(&mut hash);
         moment.size.hash(&mut hash);
     }
+    if matches!(
+        generator,
+        Generator::Text { .. }
+            | Generator::AnimatedText { .. }
+            | Generator::Countdown { .. }
+            | Generator::Clock { .. }
+    ) {
+        // Large emoji that were not ready the last time.
+        xhape_text::late().hash(&mut hash);
+    }
     if matches!(generator, Generator::AnimatedText { .. }) {
         animated::hash(generator, moment, &mut hash)?;
     }

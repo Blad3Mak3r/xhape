@@ -47,6 +47,9 @@ const GLYPH_PIXELS: f32 = 24_000_000.0;
 /// pixels are then part covered as when it is.
 const EDGE: f32 = 1.5;
 
+/// The same for the pictures of glyphs with their own colours, which take four times as much.
+const COLOUR_PIXELS: f32 = GLYPH_PIXELS / 4.0;
+
 /// A glyph of a block, with its origin from the middle of the block.
 struct Letter {
     drawn: usize,
@@ -70,8 +73,9 @@ impl Letter {
 struct Letters {
     drawn: Vec<Arc<Glyph>>,
     letters: Vec<Letter>,
-    /// The size of a pixel of `drawn`.
-    pixel: f32,
+    em: f32,
+    /// What [`late`] was, when some of `drawn` are stretched until better ones are ready.
+    waiting: Option<u64>,
     size: [f32; 2],
     /// Where the middle of each line is, from the middle of the block.
     middles: Vec<f32>,
@@ -82,11 +86,15 @@ static LETTERS: Mutex<Vec<(u64, Arc<Letters>)>> = Mutex::new(Vec::new());
 
 fn letters(face: &Arc<Face>, block: &Block<'_>) -> Arc<Letters> {
     let id = block_id(face, block);
-    if let Some((_, found)) = locked(&LETTERS).iter().find(|(key, _)| *key == id) {
+    let ready = |laid: &Letters| laid.waiting.is_none_or(|from| from == late());
+    if let Some((_, found)) = locked(&LETTERS).iter().find(|(key, _)| *key == id)
+        && ready(found)
+    {
         return found.clone();
     }
     let made = Arc::new(lay_out(face, block));
     let mut kept = locked(&LETTERS);
+    kept.retain(|(key, _)| *key != id);
     if kept.len() >= KEPT_COVERS {
         kept.remove(0);
     }
@@ -95,6 +103,9 @@ fn letters(face: &Arc<Face>, block: &Block<'_>) -> Arc<Letters> {
 }
 
 fn lay_out(face: &Arc<Face>, block: &Block<'_>) -> Letters {
+    // Before any glyph is looked for, so none that gets ready meanwhile is missed.
+    let from = late();
+    let mut waiting = None;
     let em = block.size.max(1.0);
     let Laid {
         lines,
@@ -108,9 +119,9 @@ fn lay_out(face: &Arc<Face>, block: &Block<'_>) -> Letters {
         .flat_map(|line| &line.glyphs)
         .map(|placed| (placed.face.key, placed.id))
         .collect();
-    let drawn_em = drawn_em(em)
-        .min(GLYPH_EM)
-        .min((GLYPH_PIXELS / kinds.len().max(1) as f32).sqrt());
+    let most = |pixels: f32| (pixels / kinds.len().max(1) as f32).sqrt();
+    let drawn_em = drawn_em(em).min(GLYPH_EM).min(most(GLYPH_PIXELS));
+    let colour_em = drawn_em.min(most(COLOUR_PIXELS));
     let mut found: HashMap<(u64, GlyphId), Option<usize>> = HashMap::new();
     let mut drawn = Vec::new();
     let mut letters = Vec::new();
@@ -126,7 +137,13 @@ fn lay_out(face: &Arc<Face>, block: &Block<'_>) -> Letters {
             let index = *found
                 .entry((placed.face.key, placed.id))
                 .or_insert_with(|| {
-                    let picture = glyph(placed, drawn_em)?;
+                    let coloured = colour::has(&placed.face, placed.id);
+                    let wanted = if coloured { colour_em } else { drawn_em };
+                    let (picture, best) = glyph(placed, wanted, coloured);
+                    let picture = picture?;
+                    if !best {
+                        waiting = Some(from);
+                    }
                     drawn.push(picture);
                     Some(drawn.len() - 1)
                 });
@@ -160,7 +177,8 @@ fn lay_out(face: &Arc<Face>, block: &Block<'_>) -> Letters {
     Letters {
         drawn,
         letters,
-        pixel: em / drawn_em,
+        em,
+        waiting,
         size: [widest, height],
         middles,
     }
@@ -189,15 +207,47 @@ struct Kept {
 }
 
 /// How much [`Kept`] holds before it starts again.
-const KEPT_BYTES: usize = 64 << 20;
+const KEPT_BYTES: usize = 128 << 20;
 
-fn glyph(placed: &Placed, em: f32) -> Option<Arc<Glyph>> {
-    static KEPT: LazyLock<Mutex<Kept>> = LazyLock::new(Mutex::default);
-    let key = (placed.face.key, placed.id, em.to_bits());
-    if let Some(found) = locked(&KEPT).glyphs.get(&key) {
-        return found.clone();
+static KEPT: LazyLock<Mutex<Kept>> = LazyLock::new(Mutex::default);
+
+/// The picture of a glyph, and whether it is the one wanted. A large one with its own colours takes too long to draw for
+/// an output to wait for it: another thread does, and until [`late`] changes this is a picture of another size.
+fn glyph(placed: &Placed, em: f32, coloured: bool) -> (Option<Arc<Glyph>>, bool) {
+    if let Some(found) = kept_glyph(placed, em) {
+        return (found, true);
     }
-    let drawn = draw_glyph(placed, em).map(Arc::new);
+    if !coloured || em <= SMALL_EM {
+        return (keep_glyph(&placed.face, placed.id, em), true);
+    }
+    background::ask(&placed.face, placed.id, em);
+    let nearest = nearest_glyph(placed, em);
+    (
+        nearest.or_else(|| keep_glyph(&placed.face, placed.id, SMALL_EM)),
+        false,
+    )
+}
+
+fn kept_glyph(placed: &Placed, em: f32) -> Option<Option<Arc<Glyph>>> {
+    let key = (placed.face.key, placed.id, em.to_bits());
+    locked(&KEPT).glyphs.get(&key).cloned()
+}
+
+/// The picture of this glyph already drawn that is the nearest to `em`, so a size that changes does not blur it.
+fn nearest_glyph(placed: &Placed, em: f32) -> Option<Arc<Glyph>> {
+    let away = |glyph: &Arc<Glyph>| (glyph.em / em).ln().abs();
+    locked(&KEPT)
+        .glyphs
+        .iter()
+        .filter(|((face, id, _), _)| (*face, *id) == (placed.face.key, placed.id))
+        .filter_map(|(_, glyph)| glyph.clone())
+        .min_by(|a, b| away(a).total_cmp(&away(b)))
+}
+
+/// Draws the picture of a glyph, and keeps it.
+pub(super) fn keep_glyph(face: &Arc<Face>, id: GlyphId, em: f32) -> Option<Arc<Glyph>> {
+    let key = (face.key, id, em.to_bits());
+    let drawn = draw_glyph(face, id, em).map(Arc::new);
     let mut kept = locked(&KEPT);
     if kept.bytes > KEPT_BYTES {
         *kept = Kept::default();
@@ -207,23 +257,28 @@ fn glyph(placed: &Placed, em: f32) -> Option<Arc<Glyph>> {
     drawn
 }
 
-fn draw_glyph(placed: &Placed, em: f32) -> Option<Glyph> {
-    let face = &placed.face;
-    if let Some(tile) = colour::tile(face, placed.id, em) {
+fn draw_glyph(face: &Face, id: GlyphId, em: f32) -> Option<Glyph> {
+    if let Some(tile) = colour::tile(face, id, em) {
         let corner = [tile.x as f32, tile.y as f32];
-        return Some(Glyph::new(corner, (tile.w, tile.h), tile.rgba, true));
+        return Some(Glyph::new(corner, (tile.w, tile.h), tile.rgba, true, em));
     }
-    let ink = outline::ink(face, placed.id, em, [0.0; 2])?;
+    let ink = outline::ink(face, id, em, [0.0; 2])?;
     let corner = [ink.left as f32, ink.top as f32];
     Some(Glyph::new(
         corner,
         (ink.width, ink.height),
         ink.bytes,
         false,
+        em,
     ))
 }
 
 impl Letters {
+    /// The size of a pixel of the picture of a glyph.
+    fn pixel(&self, glyph: &Glyph) -> f32 {
+        self.em / glyph.em
+    }
+
     /// How many parts of kind `by` there are.
     fn count(&self, by: Part) -> usize {
         self.letters.last().map_or(0, |last| last.part(by) + 1)
@@ -234,13 +289,14 @@ impl Letters {
         let mut boxes = vec![[f32::MAX, f32::MAX, f32::MIN, f32::MIN]; self.count(by)];
         for letter in &self.letters {
             let drawn = &self.drawn[letter.drawn];
-            let left = letter.origin[0] + drawn.left * self.pixel;
-            let top = letter.origin[1] + drawn.top * self.pixel;
+            let pixel = self.pixel(drawn);
+            let left = letter.origin[0] + drawn.left * pixel;
+            let top = letter.origin[1] + drawn.top * pixel;
             let [x0, y0, x1, y1] = &mut boxes[letter.part(by)];
             *x0 = x0.min(left);
             *y0 = y0.min(top);
-            *x1 = x1.max(left + drawn.width as f32 * self.pixel);
-            *y1 = y1.max(top + drawn.height as f32 * self.pixel);
+            *x1 = x1.max(left + drawn.width as f32 * pixel);
+            *y1 = y1.max(top + drawn.height as f32 * pixel);
         }
         boxes
     }
@@ -269,11 +325,12 @@ impl Letters {
         let mut boxes = vec![[f32::MAX, f32::MIN, f32::MAX, f32::MIN]; self.count(by)];
         for letter in &self.letters {
             let drawn = &self.drawn[letter.drawn];
-            let left = letter.origin[0] + drawn.left * self.pixel;
+            let pixel = self.pixel(drawn);
+            let left = letter.origin[0] + drawn.left * pixel;
             let middle = self.middles[letter.part[2]];
             let [x0, x1, y0, y1] = &mut boxes[letter.part(by)];
             *x0 = x0.min(left);
-            *x1 = x1.max(left + drawn.width as f32 * self.pixel);
+            *x1 = x1.max(left + drawn.width as f32 * pixel);
             *y0 = y0.min(middle);
             *y1 = y1.max(middle);
         }
@@ -291,6 +348,8 @@ pub struct Sheet {
     pub rows: u32,
     /// The em the parts are drawn at, in pixels.
     pub em: f32,
+    /// What [`late`] was, when it has to be drawn again once that changes.
+    pub waiting: Option<u64>,
 }
 
 /// The most cells a side of a sheet has.
@@ -348,36 +407,30 @@ pub fn sheet(block: &Block<'_>, by: Part, (width, height): (u32, u32)) -> Option
             ((n / columns) as f32 + 0.5) * cell[1],
         ]
     };
-    let mut rgba = Lettering::parts(
-        &Block {
-            size: em,
-            ..block.clone()
-        },
-        (width, height),
-        by,
-        |parts| {
-            let mut poses = vec![
-                Pose {
-                    opacity: 0.0,
+    let block = Block { size: em, ..block };
+    let waiting = letters(&font(block.family, block.style), &block).waiting;
+    let mut rgba = Lettering::parts(&block, (width, height), by, |parts| {
+        let mut poses = vec![
+            Pose {
+                opacity: 0.0,
+                ..Pose::default()
+            };
+            parts
+        ];
+        for (n, &part) in shown.iter().enumerate() {
+            let ([x, y], [x0, y0, x1, y1]) = (middle(n), boxes[part]);
+            if let Some(pose) = poses.get_mut(part) {
+                *pose = Pose {
+                    shift: [
+                        (x - (x0 + x1) / 2.0 * grown) / em,
+                        (y - (y0 + y1) / 2.0 * grown) / em,
+                    ],
                     ..Pose::default()
                 };
-                parts
-            ];
-            for (n, &part) in shown.iter().enumerate() {
-                let ([x, y], [x0, y0, x1, y1]) = (middle(n), boxes[part]);
-                if let Some(pose) = poses.get_mut(part) {
-                    *pose = Pose {
-                        shift: [
-                            (x - (x0 + x1) / 2.0 * grown) / em,
-                            (y - (y0 + y1) / 2.0 * grown) / em,
-                        ],
-                        ..Pose::default()
-                    };
-                }
             }
-            poses
-        },
-    )
+        }
+        poses
+    })
     .rgba();
     // The cells left over show the parts again, so none is empty.
     let edge = |at: usize, side: usize| (at as f32 * cell[side]).round() as usize;
@@ -397,6 +450,7 @@ pub fn sheet(block: &Block<'_>, by: Part, (width, height): (u32, u32)) -> Option
         columns: columns as u32,
         rows: rows as u32,
         em,
+        waiting,
     })
 }
 
@@ -429,9 +483,10 @@ impl Lettering {
             let own = &laid.drawn[letter.drawn];
             let glyph = laid.letters[(n + pose.other) % laid.letters.len()].drawn;
             let drawn = &laid.drawn[glyph];
+            let (own_pixel, pixel) = (laid.pixel(own), laid.pixel(drawn));
             let (sin, cos) = pose.turn.to_radians().sin_cos();
             // From the glyph's picture to the block, and from there to the canvas.
-            let grow = pose.scale.map(|side| side * laid.pixel);
+            let grow = pose.scale.map(|side| side * pixel);
             let turned = [
                 [cos * grow[0], -sin * grow[1]],
                 [sin * grow[0], cos * grow[1]],
@@ -455,11 +510,12 @@ impl Lettering {
             };
             let middle = middles[part];
             // Another glyph in its place has the same middle.
-            let left = own.left + (own.width as f32 - drawn.width as f32) / 2.0;
+            let left = own.left * own_pixel
+                + (own.width as f32 * own_pixel - drawn.width as f32 * pixel) / 2.0;
             // The corner of the picture from the middle of the part, in the picture's pixels.
             let corner = [
-                (letter.origin[0] - middle[0]) / laid.pixel + left,
-                (letter.origin[1] - middle[1]) / laid.pixel + drawn.top,
+                (letter.origin[0] - middle[0] + left) / pixel,
+                (letter.origin[1] - middle[1]) / pixel + drawn.top,
             ];
             let moved = [
                 middle[0] + pose.shift[0] * em,
