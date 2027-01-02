@@ -458,27 +458,33 @@ impl LiveInput {
     /// The newest picture when it is not the one `shown`, by index, already.
     fn newer(&self, shown: Option<u64>) -> Option<Frame> {
         let mut shared = None;
-        let mut texture = None;
-        let (index, width, height, rgba, alpha) = match self {
+        let (index, (width, height), data, yuv, alpha) = match self {
             Self::Device(capture) => {
                 let new = capture.latest().filter(|new| shown != Some(new.index))?;
-                let rgba = Arc::from(new.rgba.as_slice());
-                (new.index, new.width, new.height, rgba, false)
+                let size = (new.width, new.height);
+                (new.index, size, Arc::clone(&new.data), new.yuv, false)
             }
             Self::Web(receiver) => {
                 let new = receiver.latest().filter(|new| shown != Some(new.index))?;
-                texture = Some((Texture::Yuv(new.format), Arc::clone(&new.data)));
-                (new.index, new.width, new.height, Arc::default(), false)
+                let size = (new.width, new.height);
+                let data = Arc::clone(&new.data);
+                (new.index, size, data, Some(new.format), false)
             }
             Self::Ndi(receiver) => {
                 let new = receiver.latest().filter(|new| shown != Some(new.index))?;
-                (new.index, new.width, new.height, new.rgba, new.alpha)
+                let size = (new.width, new.height);
+                (new.index, size, new.data, new.yuv, new.alpha)
             }
             Self::Spout(receiver) => {
                 let new = receiver.latest().filter(|new| shown != Some(new.index))?;
                 shared = new.shared;
-                (new.index, new.width, new.height, new.rgba, new.alpha)
+                let size = (new.width, new.height);
+                (new.index, size, new.rgba, None, new.alpha)
             }
+        };
+        let (rgba, texture) = match yuv {
+            Some(format) => (Arc::default(), Some((Texture::Yuv(format), data))),
+            None => (data, None),
         };
         Some(Frame {
             texture,

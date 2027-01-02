@@ -6,4 +6,5 @@ description = "NDI video over the network: finding, receiving and sending, throu
 edition = "2024"
 
 [dependencies]
+xhape-core = { path = "../xhape-core" }
 libloading = "0.8"
