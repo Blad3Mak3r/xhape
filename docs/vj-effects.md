@@ -608,5 +608,6 @@ into white.
 
 ## About the monitor
 
-The Output panel in the editor draws the effects on the CPU, with two cheaper approximations (a lighter blur and a
-smaller picture), so fine noise and one-pixel edges can differ a little from the screens. The screens are the truth.
+The Output panel in the editor draws the effects on the GPU, as the screens do, in a smaller picture, so fine noise and
+one-pixel edges can differ a little from them. On a computer where that is not possible it draws them on the CPU, with a
+lighter blur. The screens are the truth.

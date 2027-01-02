@@ -330,7 +330,7 @@ impl SvgClip {
         let frame = Arc::new(Frame {
             texture: None,
             shared: None,
-            strokes: None,
+            drawing: None,
             index,
             width: size.0,
             height: size.1,
@@ -411,7 +411,7 @@ impl People {
                 rgba: Arc::clone(&cut.rgba),
                 texture: None,
                 shared: None,
-                strokes: None,
+                drawing: None,
                 alpha: behind == Behind::Nothing,
             };
             self.frames.insert(behind, Arc::new(frame));
@@ -483,7 +483,7 @@ impl LiveInput {
         Some(Frame {
             texture,
             shared,
-            strokes: None,
+            drawing: None,
             index,
             width,
             height,

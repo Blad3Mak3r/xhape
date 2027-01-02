@@ -4,7 +4,7 @@
 use xhape_core::strokes::{Row, Side, Strokes};
 
 /// The texture format a picture is drawn into: the picture's own.
-const TARGET: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8UnormSrgb;
+pub(super) const TARGET: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8UnormSrgb;
 /// The width of the texture of lines, which every GPU can have: two texels a line.
 const WIDE: u32 = 2048;
 /// A strip: five vectors, its lines and the size of the picture.
@@ -209,7 +209,7 @@ impl Drawer {
 }
 
 /// The light of an sRGB value, which the texture encodes back.
-fn light(value: u8) -> f64 {
+pub(super) fn light(value: u8) -> f64 {
     let v = f64::from(value) / 255.0;
     if v <= 0.04045 {
         v / 12.92
@@ -241,15 +241,25 @@ fn side_bytes(sides: &[Side]) -> Vec<u8> {
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use super::*;
     use crate::Screen;
     use xhape_core::strokes::{Place, Spot, Stroke, Sweep};
 
-    /// What the GPU draws, as RGBA.
     fn drawn(screen: &Screen, strokes: &Strokes) -> Vec<u8> {
+        read_back(screen, strokes.size(), |encoder, view| {
+            let gpu = (&screen.device, &screen.queue);
+            Drawer::new(&screen.device).draw(gpu, encoder, 0, view, strokes);
+        })
+    }
+
+    /// What `draw` draws in a picture of `width` x `height`, as RGBA.
+    pub(crate) fn read_back(
+        screen: &Screen,
+        (width, height): (u32, u32),
+        draw: impl FnOnce(&mut wgpu::CommandEncoder, &wgpu::TextureView),
+    ) -> Vec<u8> {
         let (device, queue) = (&screen.device, &screen.queue);
-        let (width, height) = strokes.size();
         let size = wgpu::Extent3d {
             width,
             height,
@@ -273,7 +283,7 @@ mod tests {
         });
         let mut encoder = device.create_command_encoder(&Default::default());
         let view = texture.create_view(&Default::default());
-        Drawer::new(device).draw((device, queue), &mut encoder, 0, &view, strokes);
+        draw(&mut encoder, &view);
         encoder.copy_texture_to_buffer(
             texture.as_image_copy(),
             wgpu::TexelCopyBufferInfo {

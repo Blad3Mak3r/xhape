@@ -30,7 +30,7 @@ use xhape_project::Timeline;
 use xhape_project::mapping::{NDI_DISPLAY, SPOUT_DISPLAY};
 use xhape_render::pattern::{CardSlice, Logo};
 use xhape_render::{GraphMedia, Mask, Picture, Pixels, Quad, Screen};
-use xhape_video::{Cue, VideoDeck};
+use xhape_video::{Cue, Drawing, VideoDeck};
 
 mod awake;
 pub(crate) mod card;

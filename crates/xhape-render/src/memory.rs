@@ -39,7 +39,7 @@ impl Default for Idle {
     }
 }
 
-/// The places in the YUV converter of the media nodes of the graph in `slot`, after the layers'.
+/// The places in the YUV converter and among the letters of the media nodes of the graph in `slot`, after the layers'.
 pub(crate) fn media_slots(slot: usize) -> std::ops::Range<usize> {
     let first = MAX_DRAW_SLOTS + slot * MAX_MEDIA_NODES;
     first..first + MAX_MEDIA_NODES
@@ -114,6 +114,10 @@ impl Screen {
         }
         if let Some(strokes) = &mut self.strokes {
             strokes.release(slot);
+        }
+        if let Some(letters) = &mut self.letters {
+            letters.release(slot);
+            media_slots(slot).for_each(|slot| letters.release(slot));
         }
     }
 }

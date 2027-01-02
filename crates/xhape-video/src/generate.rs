@@ -1,7 +1,7 @@
 //! The pictures of the VJ grid's generators, made on the CPU. They are small and stretched over the
 //! composition when drawn, so making one costs little; a picture that does not change keeps its
-//! index, so the screens upload it once. Those that draw slices only say what to draw, and the GPU draws it at
-//! the composition's size ([`Strokes`]).
+//! index, so the screens upload it once. Texts and those that draw slices only say what to draw, and the GPU
+//! draws it at the composition's size ([`Drawing`]).
 
 use std::collections::hash_map::DefaultHasher;
 use std::hash::{Hash, Hasher};
@@ -16,8 +16,9 @@ use xhape_project::mapping::OutlineInput;
 
 use xhape_core::strokes::{Place, Stroke, Strokes, Sweep};
 use xhape_project::vj_modulation::Sound;
+use xhape_text::Lettering;
 
-use crate::decode::Frame;
+use crate::decode::{Drawing, Frame};
 
 mod animated;
 mod qr;
@@ -44,8 +45,8 @@ const BARS: [[u8; 3]; 7] = [
     [0, 0, 255],
 ];
 
-/// The widest a text block's picture is made: a larger composition gets the same picture, stretched.
-const TEXT_WIDTH: u32 = 1920;
+/// The widest a picture made here is: a larger composition gets the same picture, stretched.
+const WIDEST: u32 = 1920;
 /// The longest side of a picture of slices, which every GPU Xhape runs on can draw.
 const LARGEST: u32 = 8192;
 /// How many pictures a pass of a moving outline has: under a pixel apart round a whole 4K composition.
@@ -244,7 +245,7 @@ pub fn picture(generator: &Generator, index: u64, moment: Moment<'_>) -> Frame {
     Frame {
         texture: None,
         shared: None,
-        strokes: None,
+        drawing: None,
         index,
         width,
         height,
@@ -255,9 +256,7 @@ pub fn picture(generator: &Generator, index: u64, moment: Moment<'_>) -> Frame {
 
 /// The picture of a text block, a countdown or a clock: the shape of the composition, with the glyphs over a clear background.
 fn text(generator: &Generator, index: u64, moment: Moment<'_>) -> Frame {
-    let (full_w, full_h) = (moment.size.0.max(1), moment.size.1.max(1));
-    let width = full_w.min(TEXT_WIDTH);
-    let height = (u64::from(full_h) * u64::from(width) / u64::from(full_w)).max(1) as u32;
+    let (width, height) = canvas_size(moment.size);
     let mut block = match generator {
         Generator::Text {
             font,
@@ -333,16 +332,13 @@ fn text(generator: &Generator, index: u64, moment: Moment<'_>) -> Frame {
     block.size *= height as f32;
     block.centre[0] *= width as f32;
     block.centre[1] *= height as f32;
-    Frame {
-        texture: None,
-        shared: None,
-        strokes: None,
-        index,
-        width,
-        height,
-        rgba: xhape_text::rasterise(&block, width, height).into(),
-        alpha: true,
-    }
+    lettered(Lettering::of(&block, (width, height)), index)
+}
+
+/// The picture of `letters`, which the GPU draws.
+fn lettered(letters: Lettering, index: u64) -> Frame {
+    let size = letters.size();
+    drawing(Drawing::Letters(Arc::new(letters)), size, index)
 }
 
 fn text_align(align: TextAlign) -> xhape_text::Align {
@@ -506,7 +502,7 @@ fn slices_at(pattern: ChaserPattern, step: u64, n: usize) -> Vec<usize> {
 /// The size of the picture of a generator that is drawn on the CPU to the shape of the composition.
 fn picture_size((full_w, full_h): (u32, u32)) -> (u32, u32) {
     let (full_w, full_h) = (full_w.max(1), full_h.max(1));
-    let width = full_w.min(TEXT_WIDTH);
+    let width = full_w.min(WIDEST);
     (
         width,
         (u64::from(full_h) * u64::from(width) / u64::from(full_w)).max(1) as u32,
@@ -530,13 +526,18 @@ fn chaser(colour: &str, lit: &[(&OutlineInput, u8)], index: u64, moment: Moment<
     stroked(strokes, index)
 }
 
-/// An empty picture to draw slices on: the composition's size, or its shape when it is larger than a GPU may take.
+/// An empty picture to draw slices on.
 fn strokes(colour: &str, size: (u32, u32)) -> Strokes {
+    Strokes::new(rgb(colour).unwrap_or([255, 255, 255]), canvas_size(size))
+}
+
+/// The size of a picture the GPU draws: the composition's, or its shape when it is larger than a GPU may take.
+fn canvas_size(size: (u32, u32)) -> (u32, u32) {
     let (w, h) = (size.0.max(1), size.1.max(1));
     let side = w.max(h);
     let fit =
         |v: u32| (u64::from(v) * u64::from(side.min(LARGEST)) / u64::from(side)).max(1) as u32;
-    Strokes::new(rgb(colour).unwrap_or([255, 255, 255]), (fit(w), fit(h)))
+    (fit(w), fit(h))
 }
 
 /// Draws `slice` on `strokes`.
@@ -561,11 +562,15 @@ fn add(strokes: &mut Strokes, slice: &OutlineInput, stroke: Stroke) {
 
 /// The picture of `strokes`, which the GPU draws.
 fn stroked(strokes: Strokes, index: u64) -> Frame {
-    let (width, height) = strokes.size();
+    let size = strokes.size();
+    drawing(Drawing::Strokes(Arc::new(strokes)), size, index)
+}
+
+fn drawing(drawing: Drawing, (width, height): (u32, u32), index: u64) -> Frame {
     Frame {
         texture: None,
         shared: None,
-        strokes: Some(Arc::new(strokes)),
+        drawing: Some(drawing),
         index,
         width,
         height,
@@ -846,8 +851,8 @@ mod tests {
             "zero stays"
         );
         let (ten, nine) = (
-            picture(&countdown, first, at(0)),
-            picture(&countdown, next, at(1000)),
+            drawn(picture(&countdown, first, at(0))),
+            drawn(picture(&countdown, next, at(1000))),
         );
         assert!(ten.alpha && ten.rgba.chunks(4).any(|p| p[3] == 255));
         assert_ne!(ten.rgba, nine.rgba);
@@ -866,7 +871,7 @@ mod tests {
         let first = index(&clock, on(60, 0)).unwrap();
         assert_eq!(index(&clock, on(119, 5000)), Some(first));
         assert_ne!(index(&clock, on(120, 0)), Some(first));
-        let drawn = picture(&clock, first, on(60, 0));
+        let drawn = drawn(picture(&clock, first, on(60, 0)));
         assert!(drawn.alpha && drawn.rgba.chunks(4).any(|p| p[3] == 255));
     }
 
@@ -875,7 +880,7 @@ mod tests {
         let block = text(serde_json::json!({
             "kind": "text", "text": "Canción", "colour": "#ff8000", "font": "No Such Family 7"
         }));
-        let frame = picture(&block, index(&block, at(0)).unwrap(), at(0));
+        let frame = drawn(picture(&block, index(&block, at(0)).unwrap(), at(0)));
         assert_eq!((frame.width, frame.height, frame.alpha), (160, 90, true));
         assert_eq!(frame.rgba[..4], [255, 128, 0, 0], "a corner is clear");
         assert!(
@@ -889,8 +894,8 @@ mod tests {
         let frame = picture(&block, 0, huge);
         assert_eq!(
             (frame.width, frame.height),
-            (TEXT_WIDTH, 1080),
-            "capped, with the same shape"
+            (3840, 2160),
+            "as large as the composition"
         );
     }
 
@@ -907,7 +912,7 @@ mod tests {
             "wraps to the first line"
         );
         let ink = |m: Moment<'_>| {
-            let frame = picture(&block, index(&block, m).unwrap(), m);
+            let frame = drawn(picture(&block, index(&block, m).unwrap(), m));
             frame.rgba.chunks(4).filter(|p| p[3] > 0).count()
         };
         assert!(

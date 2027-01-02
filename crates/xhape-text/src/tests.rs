@@ -254,7 +254,7 @@ fn ink_columns(block: &Block<'_>) -> (usize, usize, usize) {
         &bundled(if block.style == "Bold" { 700 } else { 400 }),
         block,
     );
-    let lit = |x: usize| (0..cover.height).any(|y| cover.bytes[y * cover.width + x] > 0);
+    let lit = |x: usize| (0..cover.height).any(|y| cover.ink.bytes[y * cover.width + x] > 0);
     let first = (0..cover.width).find(|&x| lit(x)).unwrap();
     let last = (0..cover.width).rev().find(|&x| lit(x)).unwrap();
     (first, last, cover.width)
@@ -320,7 +320,7 @@ fn letters_should_not_overlap_at_zero_tracking() {
 
 /// `text` with each part `by` as `poses` says.
 fn parts(text: &str, by: Part, poses: impl FnOnce(usize) -> Vec<Pose>) -> Vec<u8> {
-    rasterise_parts(&block(text), (200, 100), by, poses)
+    drawn_parts(&block(text), (200, 100), by, poses)
 }
 
 #[test]
@@ -448,4 +448,36 @@ fn a_sheet_should_hold_each_different_part_whole_in_a_cell_of_its_own() {
     let all: String = ('!'..='~').collect();
     let full = sheet(&block(&all), Part::Letter, size).unwrap();
     assert!(full.columns * full.rows >= 64);
+}
+
+fn drawn_parts(
+    block: &Block<'_>,
+    size: (u32, u32),
+    by: Part,
+    poses: impl FnOnce(usize) -> Vec<Pose>,
+) -> Vec<u8> {
+    Lettering::parts(block, size, by, poses).rgba()
+}
+
+#[test]
+fn a_large_letter_should_have_edges_as_sharp_as_drawn_at_its_own_size() {
+    let size = (480, 280);
+    for em in [129.6, 152.0, 190.0] {
+        let block = Block {
+            size: em,
+            centre: [240.3, 140.4],
+            ..block("Rag")
+        };
+        let soft = |letters: Lettering| {
+            let alpha = letters.rgba().into_iter().skip(3).step_by(4);
+            alpha.filter(|a| (12..243).contains(a)).count() as f32
+        };
+        let own = draw_lines(&bundled(400), &block);
+        let own = soft(Lettering::of_cover(Some(&own), &block, size));
+        let stretched = soft(Lettering::of(&block, size));
+        assert!(
+            stretched < own * 1.2,
+            "{em}: {stretched} soft pixels, {own}"
+        );
+    }
 }

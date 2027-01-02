@@ -34,8 +34,8 @@ use xhape_project::graph::{Node, NodeKind, Patch, ValueType, invalid};
 use xhape_project::vj_modulation::Bands;
 
 use crate::graph::{PRELUDE, UNIFORM_BYTES, UNIFORM_VALUES, check_wgsl, emit};
-use crate::yuv;
 use crate::{GraphMedia, Pixels, Time};
+use crate::{letters, yuv};
 
 pub(crate) const FILTERS: &str = include_str!("graph_filters.wgsl");
 /// Mip levels a picture has below its own: a blur of a tenth of the height reads the one about as
@@ -706,11 +706,13 @@ enum Prepared {
 /// What fills the texture of a media node: the GPU converts YUV pictures when `yuv` is given.
 pub(crate) struct Upload<'a> {
     pub yuv: Option<&'a mut Option<yuv::Converter>>,
+    /// What draws letters; without it the CPU does.
+    pub letters: Option<&'a mut Option<letters::Drawer>>,
     /// Where pictures still in their decoder's texture are opened from, with the screen's counts.
     pub shared: Option<&'a mut crate::shared::Shared>,
     /// Whether the GPU takes 16-bit textures, which P010 pictures need.
     pub wide: bool,
-    /// The first of the converter's places for this graph's media nodes.
+    /// The first of the places of the converter and of the letters for this graph's media nodes.
     pub slot: usize,
 }
 
@@ -719,6 +721,7 @@ impl Upload<'_> {
     pub fn cpu() -> Upload<'static> {
         Upload {
             yuv: None,
+            letters: None,
             shared: None,
             wide: false,
             slot: 0,
@@ -990,7 +993,7 @@ impl State {
                     sample_count: 1,
                     dimension: wgpu::TextureDimension::D2,
                     format: MEDIA_FORMAT,
-                    // Also drawn into, when its picture is YUV (see [`crate::yuv`]).
+                    // Also drawn into, when its picture is YUV or letters (see [`crate::yuv`]).
                     usage: wgpu::TextureUsages::TEXTURE_BINDING
                         | wgpu::TextureUsages::COPY_DST
                         | wgpu::TextureUsages::RENDER_ATTACHMENT,
@@ -1029,6 +1032,22 @@ impl State {
                         crate::shared::Shared::give_back(encoder, from.texture());
                     }
                 }
+                self.media[at] = kept;
+                continue;
+            }
+            if let Pixels::Letters(letters) = picture.pixels
+                && let Some(drawer) = upload.letters.as_deref_mut()
+                && drawer
+                    .get_or_insert_with(|| letters::Drawer::new(&self.device))
+                    .draw(
+                        (&self.device, &self.queue),
+                        encoder,
+                        upload.slot + at,
+                        &media.view,
+                        letters,
+                    )
+                    .is_some()
+            {
                 self.media[at] = kept;
                 continue;
             }
