@@ -217,7 +217,11 @@ Lines of text over a transparent background, so what is below shows through, as 
   (Noto Color Emoji, Apple Color Emoji) and layered vector glyphs (`COLR`, as in Segoe UI Emoji; gradients and
   transforms are drawn, the blend modes beyond the Porter-Duff ones fall back to plain layering). A character is
   looked up first in a face that has it in colour. If the machine has no colour emoji font, an emoji a font only has as
-  an outline draws in the block's colour, and one nobody has shows the missing-character box.
+  an outline draws in the block's colour, and one nobody has shows the missing-character box. A very large emoji can look
+  soft for a moment the first time, while its sharp picture is drawn.
+- A variable font, such as Bahnschrift or Segoe UI Variable, lists every weight it reaches, from Thin to Black.
+- Hebrew and Arabic read from right to left, with the numbers and Latin words in them from left to right. The first letter
+  with a direction sets that of the line.
 - Tabs become spaces, and other control characters are dropped.
 
 ### Position, rotation and spacing

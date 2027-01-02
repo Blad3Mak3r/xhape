@@ -34,6 +34,8 @@ struct Sheet {
     grid: (u32, u32),
     /// How high a cell is for a text one high.
     cell: f32,
+    /// Set while large emoji are not ready: see [`xhape_text::Sheet::waiting`].
+    waiting: Option<u64>,
 }
 
 /// A text that rains, ready to be drawn.
@@ -49,7 +51,12 @@ impl RainingText {
     /// has nothing to show.
     pub fn of(&mut self, generator: &Generator, composition: (u32, u32)) -> Option<Raining> {
         let (look, size, opacity, rain) = settings(generator, composition)?;
-        if self.drawn.as_ref().is_none_or(|(drawn, _)| *drawn != look) {
+        let stale = |sheet: &Sheet| sheet.waiting.is_some_and(|from| from != xhape_text::late());
+        if self
+            .drawn
+            .as_ref()
+            .is_none_or(|(drawn, sheet)| *drawn != look || sheet.as_ref().is_some_and(stale))
+        {
             let sheet = draw(&look);
             self.drawn = Some((look, sheet));
         }
@@ -116,6 +123,7 @@ fn draw(look: &Look) -> Option<Sheet> {
     // The screens keep the picture of a node by its index.
     let mut index = DefaultHasher::new();
     format!("{look:?}").hash(&mut index);
+    drawn.waiting.hash(&mut index);
     Some(Sheet {
         frame: Arc::new(Frame {
             texture: None,
@@ -129,6 +137,7 @@ fn draw(look: &Look) -> Option<Sheet> {
         }),
         grid: (drawn.columns, drawn.rows),
         cell: height as f32 / drawn.rows as f32 / drawn.em,
+        waiting: drawn.waiting,
     })
 }
 

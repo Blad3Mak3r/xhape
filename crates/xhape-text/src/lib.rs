@@ -10,6 +10,7 @@
 //! layers in COLR v0/v1: see [`colour`]) is drawn with its own colours, only fading with the
 //! block's opacity; any other glyph is an outline drawn in the block's colour.
 
+mod background;
 mod colour;
 
 use std::collections::hash_map::DefaultHasher;
@@ -28,6 +29,7 @@ mod letters;
 mod outline;
 mod raster;
 
+pub use background::late;
 pub use fonts::*;
 pub(crate) use layout::*;
 pub use lettering::*;

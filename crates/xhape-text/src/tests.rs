@@ -224,6 +224,7 @@ fn a_colour_tile_should_land_at_its_offset_and_keep_the_pixels_under_it_when_cle
         w: 2,
         h: 1,
         rgba: vec![255, 0, 0, 255, 0, 0, 0, 0],
+        room: None,
     };
     let mut canvas = vec![0u8; 4 * 3 * 4];
     canvas[(2 * 4 + 1) * 4..][..4].copy_from_slice(&[0, 9, 0, 255]);
@@ -477,4 +478,88 @@ fn a_large_letter_should_have_edges_as_sharp_as_drawn_at_its_own_size() {
             "{em}: {stretched} soft pixels, {own}"
         );
     }
+}
+
+/// A made-up variable font: an `I` a tenth of an em wide at weight 400 and below, and two at 700, and an emoji of two
+/// colours that leans most of an em out of its room on the left.
+const TEST_FONT: &[u8] = include_bytes!("../fonts/test.ttf");
+
+#[test]
+fn a_variable_font_should_be_as_bold_as_asked() {
+    let wide = |weight| {
+        let face = Face::open(TEST_FONT, 0, Some(weight)).unwrap();
+        let ink = outline::ink(&face, face.glyph('I'), 100.0, [0.0; 2]).unwrap();
+        ink.width
+    };
+    assert_eq!([wide(400), wide(700)], [10, 20]);
+}
+
+/// A family of its own for a test, so none finds the glyphs another one drew.
+fn test_family(name: &'static str) -> Block<'static> {
+    let face = Face::open(TEST_FONT, 0, None).unwrap();
+    locked(&fonts().named).insert((name.to_owned(), "regular".to_owned()), face);
+    Block {
+        family: name,
+        ..block("😀")
+    }
+}
+
+#[test]
+fn an_emoji_should_be_whole_when_it_leans_out_of_its_room() {
+    // Small ones are drawn with their block, and large ones by themselves.
+    for (name, em) in [("leaning", 100.0), ("leaning, large", 200.0)] {
+        let block = Block {
+            size: em,
+            centre: [500.0, 250.0],
+            ..test_family(name)
+        };
+        let rgba = Lettering::of(&block, (1000, 500)).rgba();
+        let row = rgba.chunks(4000).nth(250).unwrap();
+        let wide = row.chunks(4).filter(|p| p[3] > 128).count() as f32;
+        assert!((wide - 1.7 * em).abs() < 4.0, "{wide} of {em}");
+    }
+}
+
+#[test]
+fn a_sheet_should_leave_room_round_an_emoji_so_a_rain_keeps_its_gaps() {
+    let drawn = sheet(&test_family("rain"), Part::Letter, (320, 180)).unwrap();
+    let tall = 180.0 / drawn.rows as f32 / drawn.em;
+    // An em and a quarter of one on each side, and the edge of the cell.
+    assert!((1.5..1.7).contains(&tall), "{tall} ems");
+}
+
+#[test]
+fn a_large_emoji_should_be_drawn_meanwhile_and_sharp_once_it_is_ready() {
+    let block = Block {
+        size: 900.0,
+        ..test_family("late")
+    };
+    let em = || Lettering::of(&block, (64, 64)).glyphs()[0].em;
+    let before = late();
+    assert_eq!(em(), SMALL_EM);
+    let asked = std::time::Instant::now();
+    while late() == before || em() < 900.0 {
+        assert!(asked.elapsed().as_secs() < 30, "never ready");
+        std::thread::sleep(std::time::Duration::from_millis(1));
+    }
+}
+
+#[test]
+fn numbers_and_latin_words_should_keep_their_direction_in_a_hebrew_line() {
+    let want = (400, Style::Normal);
+    let chosen = bundled(400);
+    let read = |line| {
+        runs(&chosen, want, line)
+            .iter()
+            .map(|run| (run.text.trim().to_owned(), run.rtl))
+            .filter(|(text, _)| !text.is_empty())
+            .collect::<Vec<_>>()
+    };
+    let all = read("שלום abc 123 עולם");
+    let shown: Vec<_> = all
+        .iter()
+        .map(|(text, rtl)| (text.as_str(), *rtl))
+        .collect();
+    assert_eq!(shown, [("עולם", true), ("abc 123", false), ("שלום", true)]);
+    assert_eq!(read("plain 1"), [("plain 1".to_owned(), false)]);
 }

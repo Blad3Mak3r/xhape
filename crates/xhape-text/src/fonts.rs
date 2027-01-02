@@ -3,7 +3,7 @@ use super::*;
 use skrifa::charmap::Charmap;
 use skrifa::metrics::{GlyphMetrics, Metrics};
 use skrifa::outline::OutlineGlyphCollection;
-use skrifa::prelude::{LocationRef, Size};
+use skrifa::prelude::{LocationRef, Size, Tag};
 
 use crate::outline::Path;
 
@@ -60,6 +60,8 @@ pub struct Face {
     pub(super) font: FontRef<'static>,
     charmap: Charmap<'static>,
     pub(super) outlines: OutlineGlyphCollection<'static>,
+    /// Where the face is on the axes of its font; none for a font that has none.
+    pub(super) place: LocationRef<'static>,
     /// In font units, as all it holds.
     pub(super) advances: GlyphMetrics<'static>,
     pub(super) metrics: Metrics,
@@ -76,16 +78,24 @@ impl PartialEq for Face {
 }
 
 impl Face {
-    /// `None` when `data` is no font. The bytes live as long as the program: a face is opened once
+    /// The face at `weight`, for a font that has that axis. `None` when `data` is no font. The bytes live as long as the program: a face is opened once
     /// and kept (see [`Fonts`]), so they are never freed anyway.
-    fn open(data: &'static [u8], index: u32) -> Option<Arc<Self>> {
+    pub(super) fn open(data: &'static [u8], index: u32, weight: Option<u16>) -> Option<Arc<Self>> {
         static KEYS: AtomicU64 = AtomicU64::new(0);
         let font = FontRef::from_index(data, index).ok()?;
-        let (size, place) = (Size::unscaled(), LocationRef::default());
+        let size = Size::unscaled();
+        let place = weight.map_or(LocationRef::default(), |weight| {
+            let place = font.axes().location([("wght", f32::from(weight))]);
+            LocationRef::from(&*Box::leak(Box::new(place)))
+        });
         let metrics = font.metrics(size, place);
         Some(Arc::new(Self {
             upem: f32::from(metrics.units_per_em.max(1)),
-            shaper: harfrust::Font::new(data, index)?,
+            shaper: harfrust::Font::new(data, index)?
+                .instance_builder()
+                .normalized_coords(place.coords().iter().copied())
+                .build(),
+            place,
             charmap: font.charmap(),
             outlines: font.outline_glyphs(),
             advances: font.glyph_metrics(size, place),
@@ -108,12 +118,17 @@ impl Face {
 /// A character at a weight, and whether the slant is upright.
 pub(super) type Wanted = (char, u16, bool);
 
+/// A face of the system, and the weight of a variable one.
+type Opened = (fontdb::ID, Option<u16>);
+
 pub(super) struct Fonts {
     db: Database,
     /// Faces already opened, by family and style as asked.
-    named: Mutex<HashMap<(String, String), Arc<Face>>>,
-    /// Faces of the system opened by id, `None` when the file is no font.
-    by_id: Mutex<HashMap<fontdb::ID, Option<Arc<Face>>>>,
+    pub(super) named: Mutex<HashMap<(String, String), Arc<Face>>>,
+    /// The bytes of the faces of the system opened, and where each is in them.
+    bytes: Mutex<HashMap<fontdb::ID, (&'static [u8], u32)>>,
+    /// Faces of the system opened by id and weight, `None` when the file is no font.
+    by_id: Mutex<HashMap<Opened, Option<Arc<Face>>>>,
     /// The face the system has for a character at a weight and slant, `None` when none does.
     fallback: Mutex<HashMap<Wanted, Option<Arc<Face>>>>,
 }
@@ -126,6 +141,7 @@ pub(super) fn fonts() -> &'static Fonts {
         Fonts {
             db,
             named: Mutex::default(),
+            bytes: Mutex::default(),
             by_id: Mutex::default(),
             fallback: Mutex::default(),
         }
@@ -147,26 +163,44 @@ pub(super) fn bundled(weight: u16) -> Arc<Face> {
     static CACHE: OnceLock<[Arc<Face>; 2]> = OnceLock::new();
     let both = CACHE.get_or_init(|| {
         [REGULAR, BOLD]
-            .map(|bytes| Face::open(bytes, 0).expect("the bundled font is a valid font file"))
+            .map(|bytes| Face::open(bytes, 0, None).expect("the bundled font is a valid font file"))
     });
     both[usize::from(weight >= 600)].clone()
 }
 
 impl Fonts {
-    /// The face of the system with `id`, opened once.
-    fn face(&self, id: fontdb::ID) -> Option<Arc<Face>> {
-        if let Some(found) = locked(&self.by_id).get(&id) {
+    /// The face of the system with `id`, opened once; a variable one, as near to `weight` as it goes.
+    fn face(&self, id: fontdb::ID, weight: u16) -> Option<Arc<Face>> {
+        let weight = self
+            .weights(id)
+            .map(|[least, most]| weight.clamp(least, most.max(least)));
+        if let Some(found) = locked(&self.by_id).get(&(id, weight)) {
             return found.clone();
         }
-        // The bytes are copied once and kept for good: the face stays in the cache.
-        let opened = self
-            .db
-            .with_face_data(id, |data, index| {
-                Face::open(Box::leak(data.to_vec().into_boxed_slice()), index)
-            })
-            .flatten();
-        locked(&self.by_id).insert(id, opened.clone());
+        let (data, index) = self.bytes(id)?;
+        let opened = Face::open(data, index, weight);
+        locked(&self.by_id).insert((id, weight), opened.clone());
         opened
+    }
+
+    /// The bytes of a face, copied once and kept for good: its faces stay in the cache.
+    fn bytes(&self, id: fontdb::ID) -> Option<(&'static [u8], u32)> {
+        if let Some(found) = locked(&self.bytes).get(&id) {
+            return Some(*found);
+        }
+        let read = self.db.with_face_data(id, |data, index| {
+            (&*Box::leak(data.to_vec().into_boxed_slice()), index)
+        })?;
+        Some(*locked(&self.bytes).entry(id).or_insert(read))
+    }
+
+    /// The lightest and the boldest a variable face goes; `None` for one of a single weight.
+    fn weights(&self, id: fontdb::ID) -> Option<[u16; 2]> {
+        let axis = self.db.with_face_data(id, |data, index| {
+            let font = FontRef::from_index(data, index).ok()?;
+            font.axes().get_by_tag(Tag::new(b"wght"))
+        })??;
+        Some([axis.min_value(), axis.max_value()].map(|end| end.round() as u16))
     }
 
     /// The face of the system that has `ch`, the closest to `want` in weight and slant first; one
@@ -191,7 +225,8 @@ impl Fonts {
                                 .is_some()
                                 || face.color_glyphs().get(glyph).is_some()
                         }
-                        1 => !Path::of(&face.outline_glyphs(), glyph).is_empty(),
+                        1 => !Path::of(&face.outline_glyphs(), LocationRef::default(), glyph)
+                            .is_empty(),
                         _ => true,
                     }
                     .then_some(())
@@ -201,7 +236,7 @@ impl Fonts {
         };
         let found = (0..3)
             .find_map(|pass| faces.iter().find(|f| covers(f, pass)))
-            .and_then(|f| self.face(f.id));
+            .and_then(|f| self.face(f.id, want.0));
         locked(&self.fallback).insert(key, found.clone());
         found
     }
@@ -225,7 +260,7 @@ pub fn font(family: &str, style: &str) -> Arc<Face> {
     let found = fonts
         .db
         .query(&query)
-        .and_then(|id| fonts.face(id))
+        .and_then(|id| fonts.face(id, weight))
         .unwrap_or_else(|| bundled(weight));
     locked(&fonts.named).insert(key, found.clone());
     found
@@ -249,10 +284,16 @@ fn build_catalog() -> Vec<FontFamily> {
         let Some((name, _)) = face.families.first() else {
             continue;
         };
-        found
-            .entry(name.clone())
-            .or_default()
-            .push((face.weight.0, face.style));
+        let styles = found.entry(name.clone()).or_default();
+        match fonts().weights(face.id) {
+            // A variable face has the weights with a name that it reaches.
+            Some([least, most]) if least < most => {
+                let named = (1..=9).map(|n| n * 100);
+                let reached = named.filter(|weight| (least..=most).contains(weight));
+                styles.extend(reached.map(|weight| (weight, face.style)));
+            }
+            _ => styles.push((face.weight.0, face.style)),
+        }
     }
     found
         .entry(BUNDLED_FAMILY.to_owned())

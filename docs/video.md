@@ -492,7 +492,11 @@ first, one that has it in colour before one with an outline; the choice per char
 character nobody has draws the chosen face's own missing-glyph box. Zero width joiners and variation selectors stay with the
 character before them. A glyph the face keeps in colour (PNG bitmaps in CBDT/sbix, as Noto and Apple Color Emoji; COLR v0/v1
 layers, as Segoe UI Emoji) is decoded or painted into a premultiplied RGBA tile at the em (`crates/xhape-text/src/colour.rs`) and laid over
-the coverage with its own colours, fading only with the opacity; any other glyph is an outline in the block's colour. `vj_fonts` lists the families and their faces for the inspector's
+the coverage with its own colours, fading only with the opacity; any other glyph is an outline in the block's colour. A colour glyph over 128 pixels takes too long
+for an output to wait: three threads draw them (`background.rs`), a picture of another size is stretched meanwhile, and
+`xhape_text::late()`, which is part of the text's index, changes when all those asked for are ready. A line is cut too where its
+direction changes (`unicode-bidi`), so numbers and Latin words read right in a Hebrew or Arabic line. A variable font is opened at
+the weight asked, and its styles are the named weights its `wght` axis reaches. `vj_fonts` lists the families and their faces for the inspector's
 pickers. The picture is the size of the composition (at most 8192 a side), straight RGBA with the glyphs' alpha, and is made
 once per set of parameters: its index hashes the generator, the line shown and the composition's size, so a still text is
 drawn once and a change (a typed letter, a scrubbed size) makes one new picture. With `lines` `one`, the line shown is

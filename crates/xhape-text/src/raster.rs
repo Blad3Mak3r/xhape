@@ -48,23 +48,43 @@ pub(super) fn draw_lines(face: &Arc<Face>, block: &Block<'_>) -> Cover {
         ascent,
         height: tall,
     } = lay_lines(face, block);
-    let width = ((widest.ceil() as usize) + 2 * PAD).clamp(1, MAX_SIDE);
-    let height = ((tall.ceil() as usize) + 2 * PAD).clamp(1, MAX_SIDE);
-    let mut bytes = vec![0u8; width * height];
-    let mut colour: Vec<u8> = Vec::new();
+    // An emoji of several glyphs can lean far out of its room: the block grows alike on both sides, to keep its middle.
+    let tiles: Vec<Option<colour::Tile>> = lines
+        .iter()
+        .flat_map(|line| &line.glyphs)
+        .map(|placed| colour::tile(&placed.face, placed.id, em))
+        .collect();
+    let mut pad = [PAD as f32; 2];
+    let mut each = tiles.iter();
     for (n, line) in lines.iter().enumerate() {
         let indent = line_indent(block.align, widest, line.width);
-        let baseline = PAD as f32 + ascent + pitch * n as f32;
-        for placed in &line.glyphs {
-            let (ox, oy) = (PAD as f32 + indent + placed.x, baseline - placed.up);
-            if let Some(tile) = colour::tile(&placed.face, placed.id, em) {
+        for (placed, tile) in line.glyphs.iter().zip(&mut each) {
+            let Some(tile) = tile else { continue };
+            let left = indent + placed.x + tile.x as f32;
+            let top = ascent + pitch * n as f32 - placed.up + tile.y as f32;
+            pad[0] = pad[0].max(-left).max(left + tile.w as f32 - widest);
+            pad[1] = pad[1].max(-top).max(top + tile.h as f32 - tall);
+        }
+    }
+    let pad = pad.map(|side| side.ceil().min(MAX_SIDE as f32));
+    let width = ((widest.ceil() + 2.0 * pad[0]) as usize).clamp(1, MAX_SIDE);
+    let height = ((tall.ceil() + 2.0 * pad[1]) as usize).clamp(1, MAX_SIDE);
+    let mut bytes = vec![0u8; width * height];
+    let mut colour: Vec<u8> = Vec::new();
+    let mut each = tiles.iter();
+    for (n, line) in lines.iter().enumerate() {
+        let indent = line_indent(block.align, widest, line.width);
+        let baseline = pad[1] + ascent + pitch * n as f32;
+        for (placed, tile) in line.glyphs.iter().zip(&mut each) {
+            let (ox, oy) = (pad[0] + indent + placed.x, baseline - placed.up);
+            if let Some(tile) = tile {
                 if colour.is_empty() {
                     colour = vec![0u8; width * height * 4];
                 }
                 over(
                     &mut colour,
                     (width, height),
-                    &tile,
+                    tile,
                     ox.round() as i64,
                     oy.round() as i64,
                 );
@@ -86,9 +106,9 @@ pub(super) fn draw_lines(face: &Arc<Face>, block: &Block<'_>) -> Cover {
     Cover {
         width,
         height,
-        ink: Arc::new(Glyph::new([0.0; 2], (width, height), bytes, false)),
+        ink: Arc::new(Glyph::new([0.0; 2], (width, height), bytes, false, em)),
         colour: (!colour.is_empty())
-            .then(|| Arc::new(Glyph::new([0.0; 2], (width, height), colour, true))),
+            .then(|| Arc::new(Glyph::new([0.0; 2], (width, height), colour, true, em))),
     }
 }
 
