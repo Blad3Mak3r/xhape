@@ -8872,6 +8872,7 @@ dependencies = [
  "harfrust 0.16.2",
  "png",
  "skrifa 0.50.0",
+ "unicode-bidi",
 ]
 
 [[package]]

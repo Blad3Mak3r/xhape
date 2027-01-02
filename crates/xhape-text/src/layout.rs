@@ -1,5 +1,7 @@
 use super::*;
 
+use unicode_bidi::ParagraphBidiInfo;
+
 /// A glyph of a line: its face, its id there, and where it sits against the start of the line and
 /// its baseline (up is positive).
 pub(super) struct Placed {
@@ -60,6 +62,41 @@ pub(super) fn face_for(chosen: &Arc<Face>, want: (u16, Style), ch: char) -> Arc<
     if inter.has(ch) { inter } else { chosen.clone() }
 }
 
+/// A part of a line with one face, from left to right as it is read on the screen.
+pub(super) struct Run<'a> {
+    face: Arc<Face>,
+    pub(super) text: &'a str,
+    /// Where it starts in the line, in bytes.
+    start: usize,
+    pub(super) rtl: bool,
+}
+
+/// `line` cut where its face or its direction changes: a number or a Latin name in a Hebrew or an Arabic line goes from
+/// left to right among words that do not. The first letter with a direction sets that of the line.
+pub(super) fn runs<'a>(chosen: &Arc<Face>, want: (u16, Style), line: &'a str) -> Vec<Run<'a>> {
+    let bidi = ParagraphBidiInfo::new(line, None);
+    let (levels, stretches) = bidi.visual_runs(0..line.len());
+    let mut all = Vec::new();
+    for stretch in stretches {
+        let rtl = levels[stretch.start].is_rtl();
+        let first = all.len();
+        let mut start = stretch.start;
+        for (face, text) in split_runs(&line[stretch], |ch| face_for(chosen, want, ch)) {
+            all.push(Run {
+                face,
+                text,
+                start,
+                rtl,
+            });
+            start += text.len();
+        }
+        if rtl {
+            all[first..].reverse();
+        }
+    }
+    all
+}
+
 pub(super) fn layout_line(
     chosen: &Arc<Face>,
     want: (u16, Style),
@@ -68,7 +105,7 @@ pub(super) fn layout_line(
     tracking: f32,
     fixed_digits: bool,
 ) -> Line {
-    use harfrust::{Buffer, Feature, ShapeOptions, ShaperFont, Tag};
+    use harfrust::{Buffer, Direction, Feature, ShapeOptions, ShaperFont, Tag};
     let mut glyphs = Vec::with_capacity(line.len());
     let mut pen = 0.0;
     // Space between glyphs would show a ligature as one stuck glyph: ligatures are off then.
@@ -80,16 +117,25 @@ pub(super) fn layout_line(
     if fixed_digits {
         features.push(off(b"kern"));
     }
-    let mut start = 0;
-    for (face, run) in split_runs(line, |ch| face_for(chosen, want, ch)) {
+    let parts = if line.is_empty() {
+        Vec::new()
+    } else {
+        runs(chosen, want, line)
+    };
+    for part in parts {
+        let (face, run) = (part.face, part.text);
         let k = em / face.upem;
         let mut buffer = Buffer::new();
         buffer.push_str(run);
         buffer.guess_segment_properties();
+        buffer.set_direction(if part.rtl {
+            Direction::RightToLeft
+        } else {
+            Direction::LeftToRight
+        });
         let options = ShapeOptions::new().features(&features);
         // A font too broken to shape draws nothing.
         if harfrust::shape(&ShaperFont::new(&face.shaper), &mut buffer, options).is_err() {
-            start += run.len();
             continue;
         }
         let advance = |digit| {
@@ -108,11 +154,10 @@ pub(super) fn layout_line(
                 id: GlyphId::new(info.glyph_id),
                 x: pen + (room - own) / 2.0 + pos.x_offset as f32 * k,
                 up: pos.y_offset as f32 * k,
-                at: start + info.cluster as usize,
+                at: part.start + info.cluster as usize,
             });
             pen += room + tracking;
         }
-        start += run.len();
     }
     Line {
         glyphs,
