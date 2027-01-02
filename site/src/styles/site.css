@@ -379,6 +379,13 @@ h1 {
   }
 
   & .btn-2:hover { background: var(--panel); }
+
+  /* Product Hunt draws this badge, with its live count of votes; it is as tall as the buttons beside it. */
+  & .hunt {
+    border-radius: 9px;
+
+    & img { width: auto; height: 48px; }
+  }
 }
 .release {
   display: flex;

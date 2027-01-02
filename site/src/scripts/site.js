@@ -18,6 +18,7 @@ const ES = {
   hero_vj_alt: "Interfaz VJ de Xhape con clips visuales, capas, monitores y efectos",
   hero_compare_label: "Comparar las vistas CUE y VJ",
   hero_compare_caption: "Arrastra el separador para explorar CUE y VJ.",
+  hunt_alt: "Xhape en Product Hunt",
   video_label: "Xhape en minuto y medio: el modo VJ, la línea de tiempo, Live y el control web",
   video_play: "Ver el vídeo", video_caption: "Xhape en minuto y medio, con música.",
   h_modes: "Tres formas de trabajar. Dos modos.",
