@@ -7,7 +7,7 @@ use ffmpeg_next::codec::{Flags as CodecFlags, Id};
 use ffmpeg_next::color::{Range, Space};
 use ffmpeg_next::format::Pixel;
 use ffmpeg_next::{Packet, decoder, frame};
-use xhape_core::{Yuv420, YuvMatrix, YuvRange};
+use xhape_core::{YuvFormat, YuvMatrix, YuvRange};
 
 /// The most pixels of a picture: 4K. What sends the packets is not trusted with the memory of this computer.
 const MAX_PIXELS: i64 = 4096 * 2304;
@@ -20,14 +20,14 @@ pub enum Codec {
 }
 
 /// A decoded picture as the GPU takes it, which spares turning it into RGBA: the luma plane and then the interleaved
-/// chroma one, rows without padding (see [`xhape_core::yuv420_len`]).
+/// chroma one, rows without padding (see [`xhape_core::yuv_len`]).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Planes {
     pub index: u64,
     pub width: u32,
     pub height: u32,
     pub data: Arc<[u8]>,
-    pub format: Yuv420,
+    pub format: YuvFormat,
 }
 
 /// Decodes the packets of one stream, each as soon as it comes.
@@ -75,7 +75,7 @@ impl Decoder {
             Pixel::YUVJ420P => true,
             _ => return None,
         };
-        let format = Yuv420 {
+        let format = YuvFormat {
             wide: false,
             // Browsers say nothing of BT.601, whatever the size.
             matrix: match picture.color_space() {
@@ -91,7 +91,7 @@ impl Decoder {
         };
         let (width, height) = (picture.width(), picture.height());
         let (luma, chroma) = (width as usize, width.div_ceil(2) as usize);
-        let mut data = Vec::with_capacity(xhape_core::yuv420_len(width, height, format));
+        let mut data = Vec::with_capacity(xhape_core::yuv_len(width, height, format));
         for row in picture
             .data(0)
             .chunks(picture.stride(0))
@@ -129,7 +129,7 @@ mod tests {
             decoder.decode(packet).unwrap();
             let picture = decoder.picture(7).unwrap();
             assert_eq!((picture.index, picture.width, picture.height), (7, 16, 16));
-            let rgba = xhape_core::yuv420_to_rgba(&picture.data, 16, 16, picture.format);
+            let rgba = xhape_core::yuv_to_rgba(&picture.data, 16, 16, picture.format);
             let [r, g, b, a] = rgba[..4] else {
                 panic!("a pixel")
             };

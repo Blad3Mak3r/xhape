@@ -222,8 +222,8 @@ pub enum Texture {
     /// [`Texture::Ycocg`] followed by a BC4 texture with the alpha, 8 bytes a block (HAP Q Alpha).
     YcocgAlpha,
     /// NV12 or P010, opaque: the luma plane then the interleaved chroma plane, rows without
-    /// padding (see [`xhape_core::yuv420_len`]), and how the GPU turns them into colour.
-    Yuv(xhape_core::Yuv420),
+    /// padding (see [`xhape_core::yuv_len`]), and how the GPU turns them into colour.
+    Yuv(xhape_core::YuvFormat),
 }
 
 impl Texture {
@@ -240,7 +240,7 @@ impl Texture {
             Self::Bc7 => xhape_core::bc7_len(width, height),
             Self::Ycocg => xhape_core::ycocg_len(width, height, false),
             Self::YcocgAlpha => xhape_core::ycocg_len(width, height, true),
-            Self::Yuv(format) => xhape_core::yuv420_len(width, height, format),
+            Self::Yuv(format) => xhape_core::yuv_len(width, height, format),
         }
     }
 }
@@ -312,7 +312,7 @@ impl Frame {
                 xhape_core::ycocg_to_rgba_into(blocks, self.width, self.height, alpha, &mut out);
                 Cow::Owned(out)
             }
-            Some((Texture::Yuv(format), planes)) => Cow::Owned(xhape_core::yuv420_to_rgba(
+            Some((Texture::Yuv(format), planes)) => Cow::Owned(xhape_core::yuv_to_rgba(
                 planes,
                 self.width,
                 self.height,
@@ -1050,7 +1050,7 @@ fn yuv_format(
     range: ffmpeg_next::color::Range,
     height: u32,
     wide: bool,
-) -> xhape_core::Yuv420 {
+) -> xhape_core::YuvFormat {
     use ffmpeg_next::color::{Range, Space};
     use xhape_core::{YuvMatrix, YuvRange};
     let matrix = match space {
@@ -1060,7 +1060,7 @@ fn yuv_format(
         _ if height >= 720 => YuvMatrix::Bt709,
         _ => YuvMatrix::Bt601,
     };
-    xhape_core::Yuv420 {
+    xhape_core::YuvFormat {
         wide,
         matrix,
         range: if range == Range::JPEG {
@@ -1511,10 +1511,10 @@ mod tests {
         );
         assert_eq!(
             packed.len(),
-            xhape_core::yuv420_len(
+            xhape_core::yuv_len(
                 3,
                 3,
-                xhape_core::Yuv420 {
+                xhape_core::YuvFormat {
                     wide: false,
                     matrix: xhape_core::YuvMatrix::Bt709,
                     range: xhape_core::YuvRange::Limited

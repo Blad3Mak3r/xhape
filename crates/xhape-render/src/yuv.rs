@@ -2,7 +2,7 @@
 //! the size of RGBA: the planes are uploaded as they are and one pass turns them into the picture's
 //! RGBA texture, so everything after it treats them like any other picture.
 
-use xhape_core::Yuv420;
+use xhape_core::YuvFormat;
 
 /// The texture format a picture is converted into: the picture's own.
 const TARGET: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8UnormSrgb;
@@ -196,7 +196,7 @@ impl Converter {
         }
     }
 
-    /// Draws `data` (see [`xhape_core::yuv420_len`]), `size` pixels, into `target`, a view of the
+    /// Draws `data` (see [`xhape_core::yuv_len`]), `size` pixels, into `target`, a view of the
     /// texture of layer `slot`, recording the pass in `encoder`: the caller submits it with the
     /// passes that read the texture, and each slot has parameters of its own.
     pub(super) fn convert(
@@ -206,7 +206,7 @@ impl Converter {
         slot: usize,
         (target, size): (&wgpu::TextureView, (u32, u32)),
         data: &[u8],
-        format: Yuv420,
+        format: YuvFormat,
     ) {
         if self.planes.len() <= slot {
             self.planes.resize_with(slot + 1, || None);
@@ -255,7 +255,7 @@ impl Converter {
         encoder: &mut wgpu::CommandEncoder,
         (target, size): (&wgpu::TextureView, (u32, u32)),
         (luma, chroma): (&wgpu::TextureView, &wgpu::TextureView),
-        format: Yuv420,
+        format: YuvFormat,
     ) {
         // The textures change from one picture to the next, so the group is made for each.
         let params_buffer = device.create_buffer(&wgpu::BufferDescriptor {
@@ -321,7 +321,7 @@ impl Converter {
 
 /// The shader's parameters for a picture whose chroma plane is `chroma` samples wide and high: its
 /// matrix and levels, and the chroma area it reads, which a texture larger than the picture exceeds.
-fn params(format: Yuv420, (cw, ch): (u32, u32)) -> Vec<u8> {
+fn params(format: YuvFormat, (cw, ch): (u32, u32)) -> Vec<u8> {
     let [rv, gu, gv, bu] = format.matrix.factors();
     let [scale, y_offset, y_span, c_centre, c_span] = format.levels();
     let numbers = [
@@ -336,7 +336,7 @@ mod tests {
 
     #[test]
     fn the_params_should_end_with_the_chroma_area_the_shader_reads() {
-        let format = Yuv420 {
+        let format = YuvFormat {
             wide: false,
             matrix: xhape_core::YuvMatrix::Bt709,
             range: xhape_core::YuvRange::Limited,

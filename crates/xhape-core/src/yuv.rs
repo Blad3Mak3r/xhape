@@ -1,6 +1,6 @@
 //! Semi-planar 4:2:0 pictures (NV12 and P010, what a GPU decoder hands over): a plane of luma, then
 //! one of interleaved chroma, a quarter of the size in samples. The pictures are kept as they are
-//! for the GPU to convert; [`yuv420_to_rgba`] is the same conversion on the CPU, and the one the
+//! for the GPU to convert; [`yuv_to_rgba`] is the same conversion on the CPU, and the one the
 //! shader is checked against. Chroma is interpolated bilinearly, sited as MPEG-2 has it: on the even luma columns, between
 //! two luma rows.
 
@@ -40,14 +40,14 @@ pub enum YuvRange {
 
 /// How a semi-planar 4:2:0 picture is laid out and read.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Yuv420 {
+pub struct YuvFormat {
     /// 16-bit samples (P010: 10 bits in the high end), else 8-bit (NV12).
     pub wide: bool,
     pub matrix: YuvMatrix,
     pub range: YuvRange,
 }
 
-impl Yuv420 {
+impl YuvFormat {
     /// What the conversion needs, in the units of a sample (0 to 255, or 0 to 65535): the scale of
     /// a normalised sample, the luma offset and span, the chroma centre and span.
     pub fn levels(self) -> [f32; 5] {
@@ -71,31 +71,31 @@ pub fn chroma_size(width: u32, height: u32) -> (u32, u32) {
 }
 
 /// Bytes of a picture: its luma plane then its chroma plane, rows with no padding.
-pub fn yuv420_len(width: u32, height: u32, format: Yuv420) -> usize {
+pub fn yuv_len(width: u32, height: u32, format: YuvFormat) -> usize {
     let (cw, ch) = chroma_size(width, height);
     (width as usize * height as usize + cw as usize * ch as usize * 2) * format.sample()
 }
 
-/// `data` (see [`yuv420_len`]) as packed RGBA, every pixel opaque, with the values the GPU's
+/// `data` (see [`yuv_len`]) as packed RGBA, every pixel opaque, with the values the GPU's
 /// conversion gives (sRGB encoded as the picture is, not light).
-pub fn yuv420_to_rgba(data: &[u8], width: u32, height: u32, format: Yuv420) -> Vec<u8> {
+pub fn yuv_to_rgba(data: &[u8], width: u32, height: u32, format: YuvFormat) -> Vec<u8> {
     let mut out = Vec::new();
-    yuv420_to_rgba_into(data, width, height, format, &mut out);
+    yuv_to_rgba_into(data, width, height, format, &mut out);
     out
 }
 
-/// [`yuv420_to_rgba`] into `out`, which is cleared and resized, so a caller can reuse one buffer.
-pub fn yuv420_to_rgba_into(
+/// [`yuv_to_rgba`] into `out`, which is cleared and resized, so a caller can reuse one buffer.
+pub fn yuv_to_rgba_into(
     data: &[u8],
     width: u32,
     height: u32,
-    format: Yuv420,
+    format: YuvFormat,
     out: &mut Vec<u8>,
 ) {
     let (w, h) = (width as usize, height as usize);
     out.clear();
     out.resize(w * h * 4, 255);
-    if data.len() != yuv420_len(width, height, format) {
+    if data.len() != yuv_len(width, height, format) {
         return;
     }
     let [_, y_offset, y_span, c_centre, c_span] = format.levels();
@@ -147,43 +147,43 @@ pub fn yuv420_to_rgba_into(
 mod tests {
     use super::*;
 
-    const LIMITED_709: Yuv420 = Yuv420 {
+    const LIMITED_709: YuvFormat = YuvFormat {
         wide: false,
         matrix: YuvMatrix::Bt709,
         range: YuvRange::Limited,
     };
 
-    fn flat(y: u8, u: u8, v: u8, format: Yuv420) -> Vec<u8> {
+    fn flat(y: u8, u: u8, v: u8, format: YuvFormat) -> Vec<u8> {
         let mut data = vec![y; 4];
         data.extend([u, v]);
-        assert_eq!(data.len(), yuv420_len(2, 2, format));
+        assert_eq!(data.len(), yuv_len(2, 2, format));
         data
     }
 
     #[test]
     fn limited_range_ends_should_be_black_and_white() {
-        let white = yuv420_to_rgba(&flat(235, 128, 128, LIMITED_709), 2, 2, LIMITED_709);
+        let white = yuv_to_rgba(&flat(235, 128, 128, LIMITED_709), 2, 2, LIMITED_709);
         assert_eq!(&white[..4], [255, 255, 255, 255]);
-        let black = yuv420_to_rgba(&flat(16, 128, 128, LIMITED_709), 2, 2, LIMITED_709);
+        let black = yuv_to_rgba(&flat(16, 128, 128, LIMITED_709), 2, 2, LIMITED_709);
         assert_eq!(&black[..4], [0, 0, 0, 255]);
     }
 
     #[test]
     fn full_range_should_use_every_value() {
-        let full = Yuv420 {
+        let full = YuvFormat {
             range: YuvRange::Full,
             ..LIMITED_709
         };
-        let grey = yuv420_to_rgba(&flat(255, 128, 128, full), 2, 2, full);
+        let grey = yuv_to_rgba(&flat(255, 128, 128, full), 2, 2, full);
         assert_eq!(&grey[..3], [255, 255, 255]);
-        let low = yuv420_to_rgba(&flat(16, 128, 128, full), 2, 2, full);
+        let low = yuv_to_rgba(&flat(16, 128, 128, full), 2, 2, full);
         assert_eq!(&low[..3], [16, 16, 16]);
     }
 
     /// Red in BT.709 limited range is Y 63, Cb 102, Cr 240.
     #[test]
     fn a_saturated_colour_should_match_the_reference() {
-        let red = yuv420_to_rgba(&flat(63, 102, 240, LIMITED_709), 2, 2, LIMITED_709);
+        let red = yuv_to_rgba(&flat(63, 102, 240, LIMITED_709), 2, 2, LIMITED_709);
         let want = [255i16, 0, 0];
         for (got, want) in red.iter().zip(want) {
             assert!((i16::from(*got) - want).abs() <= 2, "{red:?}");
@@ -192,7 +192,7 @@ mod tests {
 
     #[test]
     fn ten_bit_limited_range_should_match_eight_bit() {
-        let wide = Yuv420 {
+        let wide = YuvFormat {
             wide: true,
             ..LIMITED_709
         };
@@ -202,21 +202,21 @@ mod tests {
                 .flat_map(|s| (s << 6).to_le_bytes())
                 .collect()
         };
-        let white = yuv420_to_rgba(&samples(940, 512, 512), 2, 2, wide);
+        let white = yuv_to_rgba(&samples(940, 512, 512), 2, 2, wide);
         assert_eq!(&white[..4], [255, 255, 255, 255]);
-        let black = yuv420_to_rgba(&samples(64, 512, 512), 2, 2, wide);
+        let black = yuv_to_rgba(&samples(64, 512, 512), 2, 2, wide);
         assert_eq!(&black[..3], [0, 0, 0]);
-        let red = yuv420_to_rgba(&samples(251, 408, 960), 2, 2, wide);
+        let red = yuv_to_rgba(&samples(251, 408, 960), 2, 2, wide);
         assert!(red[0] >= 253 && red[1] <= 2 && red[2] <= 2, "{red:?}");
     }
 
     #[test]
     fn odd_sizes_should_round_chroma_up() {
         assert_eq!(chroma_size(5, 3), (3, 2));
-        assert_eq!(yuv420_len(5, 3, LIMITED_709), 15 + 12);
+        assert_eq!(yuv_len(5, 3, LIMITED_709), 15 + 12);
         let mut data = vec![235u8; 15];
         data.extend([128u8; 12]);
-        let rgba = yuv420_to_rgba(&data, 5, 3, LIMITED_709);
+        let rgba = yuv_to_rgba(&data, 5, 3, LIMITED_709);
         assert_eq!(rgba.len(), 5 * 3 * 4);
         assert!(rgba.iter().all(|v| *v == 255));
     }

@@ -24,7 +24,7 @@ pub(crate) enum Imported {
     Planes {
         luma: wgpu::TextureView,
         chroma: wgpu::TextureView,
-        format: xhape_core::Yuv420,
+        format: xhape_core::YuvFormat,
     },
     /// The colours, to read in [`Shared::copy`].
     Colours(wgpu::TextureView),

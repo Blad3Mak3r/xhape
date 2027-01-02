@@ -24,7 +24,7 @@ pub use shared::{
 pub use timecode::{FrameRate, Timecode, TimecodeError};
 pub use ycocg::{bc4_len, ycocg_len, ycocg_to_rgba_into};
 pub use yuv::{
-    Yuv420, YuvMatrix, YuvRange, chroma_size, yuv420_len, yuv420_to_rgba, yuv420_to_rgba_into,
+    YuvFormat, YuvMatrix, YuvRange, chroma_size, yuv_len, yuv_to_rgba, yuv_to_rgba_into,
 };
 
 /// The sample rate the output stream runs at, and so the rate everything is decoded to.
